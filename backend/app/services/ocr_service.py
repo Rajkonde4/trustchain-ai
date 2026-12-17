@@ -1,7 +1,19 @@
 import io
+import os
 import pymupdf
 import pytesseract
 from PIL import Image
+
+
+# =========================
+# TESSERACT CONFIGURATION
+# =========================
+
+_default_win_tesseract = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
+if os.getenv("TESSERACT_CMD"):
+    pytesseract.pytesseract.tesseract_cmd = os.getenv("TESSERACT_CMD")
+elif os.name == "nt" and os.path.exists(_default_win_tesseract):
+    pytesseract.pytesseract.tesseract_cmd = _default_win_tesseract
 
 
 # =========================
