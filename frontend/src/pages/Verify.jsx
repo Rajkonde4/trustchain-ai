@@ -1,245 +1,206 @@
 import { useEffect, useState } from "react"
-import { useParams } from "react-router-dom"
+import { Link, useParams } from "react-router-dom"
 
 export default function Verify() {
-
   const { id } = useParams()
+  const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000"
 
   const [report, setReport] = useState(null)
-
   const [loading, setLoading] = useState(true)
+  const [copiedHash, setCopiedHash] = useState(false)
 
   useEffect(() => {
-
-    fetch(`http://127.0.0.1:8000/verify/${id}`)
-
-      .then((res) => res.json())
-
-      .then((data) => {
-
-        console.log(data)
-
+    const fetchVerification = async () => {
+      try {
+        const res = await fetch(`${API_URL}/verify/${id}`)
+        const data = await res.json()
         setReport(data)
-
+      } catch (error) {
+        console.error("Verification fetch error:", error)
+      } finally {
         setLoading(false)
-
-      })
-
-      .catch((error) => {
-
-        console.log(error)
-
-        setLoading(false)
-      })
-
-  }, [id])
-
-  // LOADING
-  if (loading) {
-
-    return (
-
-      <div className="min-h-screen flex items-center justify-center bg-[#F5F7FB]">
-
-        <h1 className="text-3xl font-bold">
-          Loading Verification...
-        </h1>
-
-      </div>
-
-    )
-  }
-
-  // INVALID REPORT
-  if (!report || report.message) {
-
-    return (
-
-      <div className="min-h-screen flex items-center justify-center bg-[#F5F7FB] p-10">
-
-        <div className="bg-white rounded-3xl shadow-xl p-10 max-w-xl w-full text-center border border-gray-200">
-
-          <div className="w-24 h-24 rounded-full bg-red-100 flex items-center justify-center mx-auto">
-
-            <span className="text-5xl">
-              ❌
-            </span>
-
-          </div>
-
-          <h1 className="text-4xl font-bold mt-8">
-            Verification Failed
-          </h1>
-
-          <p className="text-gray-500 mt-4 text-lg">
-            This document does not exist in TrustChain AI records.
-          </p>
-
-        </div>
-
-      </div>
-
-    )
-  }
-
-  // RISK COLORS
-  const riskStyles = {
-
-    Low: {
-      bg: "bg-green-100",
-      text: "text-green-600",
-      icon: "✅",
-      title: "Document Verified"
-    },
-
-    Medium: {
-      bg: "bg-yellow-100",
-      text: "text-yellow-600",
-      icon: "⚠️",
-      title: "Medium Risk Document"
-    },
-
-    High: {
-      bg: "bg-red-100",
-      text: "text-red-600",
-      icon: "❌",
-      title: "High Risk Document"
+      }
     }
 
+    fetchVerification()
+  }, [id, API_URL])
+
+  const handleCopyHash = () => {
+    if (!report?.document_hash) return
+    navigator.clipboard.writeText(report.document_hash)
+    setCopiedHash(true)
+    setTimeout(() => setCopiedHash(false), 2000)
   }
 
-  const currentRisk =
-    riskStyles[report.fraud_risk] || riskStyles.Low
+  // =========================
+  // LOADING STATE
+  // =========================
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center gap-4">
+        <div className="w-10 h-10 border-4 border-slate-200 border-t-slate-900 rounded-full animate-spin" />
+        <p className="text-sm font-medium text-slate-600">
+          Verifying TrustChain AI record...
+        </p>
+      </div>
+    )
+  }
+
+  // =========================
+  // INVALID / NOT FOUND STATE
+  // =========================
+
+  if (!report || report.message) {
+    return (
+      <div className="min-h-screen bg-slate-50 text-slate-900 flex items-center justify-center px-6 py-16">
+        <div className="bg-white border border-slate-200/80 rounded-2xl shadow-sm p-10 max-w-md w-full text-center">
+          <div className="w-14 h-14 rounded-2xl bg-rose-50 border border-rose-200 flex items-center justify-center mx-auto text-rose-600 text-2xl font-bold">
+            !
+          </div>
+          <h1 className="text-2xl font-bold text-slate-900 mt-5">
+            Record Not Found
+          </h1>
+          <p className="text-sm text-slate-500 mt-2">
+            {report?.message ||
+              "This verification ID does not match any record in TrustChain AI."}
+          </p>
+          <Link
+            to="/"
+            className="inline-block mt-6 bg-slate-900 hover:bg-slate-800 text-white px-5 py-2.5 rounded-xl text-sm font-medium transition"
+          >
+            Go to TrustChain AI
+          </Link>
+        </div>
+      </div>
+    )
+  }
+
+  // =========================
+  // RISK STYLES
+  // =========================
+
+  const riskStyles = {
+    Low: {
+      badge: "bg-emerald-50 text-emerald-700 border border-emerald-200",
+      text: "text-emerald-600",
+      title: "Checks Passed",
+      subtitle: "Automated format, OCR, and visual checks passed with low risk.",
+    },
+    Medium: {
+      badge: "bg-amber-50 text-amber-700 border border-amber-200",
+      text: "text-amber-600",
+      title: "Review Recommended",
+      subtitle: "Quality or heuristic signals were flagged for manual review.",
+    },
+    High: {
+      badge: "bg-rose-50 text-rose-700 border border-rose-200",
+      text: "text-rose-600",
+      title: "High Risk Flagged",
+      subtitle: "Significant anomalies or missing fields were detected.",
+    },
+  }
+
+  const currentRisk = riskStyles[report.fraud_risk] || riskStyles.Medium
 
   return (
-
-    <div className="min-h-screen bg-[#F5F7FB] flex items-center justify-center p-10">
-
-      <div className="bg-white rounded-3xl shadow-2xl p-10 w-full max-w-3xl border border-gray-200">
-
-        {/* HEADER */}
-        <div className="text-center">
-
-          <h1 className="text-5xl font-bold text-[#3B82F6]">
-            TrustChain AI
-          </h1>
-
-          <p className="mt-4 text-gray-500 text-lg">
+    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col justify-between px-6 py-12">
+      <main className="max-w-3xl w-full mx-auto">
+        {/* TOP BRAND BAR */}
+        <div className="flex items-center justify-between mb-6">
+          <Link to="/" className="text-lg font-bold tracking-tight text-slate-900">
+            TrustChain <span className="text-blue-600">AI</span>
+          </Link>
+          <span className="text-xs font-medium text-slate-500 bg-white border border-slate-200 px-3 py-1 rounded-lg">
             Public Verification Portal
-          </p>
-
+          </span>
         </div>
 
-        {/* STATUS */}
-        <div className="mt-12 text-center">
+        {/* MAIN CARD */}
+        <div className="bg-white border border-slate-200/80 rounded-2xl shadow-sm p-8 sm:p-10">
+          {/* STATUS HEADER */}
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-8 border-b border-slate-200/80">
+            <div>
+              <span
+                className={`inline-block px-3 py-1 rounded-lg text-xs font-semibold ${currentRisk.badge}`}
+              >
+                {report.fraud_risk} Risk
+              </span>
+              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 mt-3">
+                {currentRisk.title}
+              </h1>
+              <p className="text-sm text-slate-500 mt-1.5">
+                {currentRisk.subtitle}
+              </p>
+            </div>
 
-          <div className={`inline-flex items-center justify-center w-28 h-28 rounded-full ${currentRisk.bg}`}>
-
-            <span className="text-6xl">
-              {currentRisk.icon}
-            </span>
-
+            <div className="text-left sm:text-right shrink-0">
+              <p className="text-xs font-medium uppercase tracking-wide text-slate-400">
+                Confidence Score
+              </p>
+              <p className="text-3xl font-bold text-blue-600 mt-1">
+                {report.confidence_score}%
+              </p>
+            </div>
           </div>
 
-          <h2 className={`text-4xl font-bold mt-8 ${currentRisk.text}`}>
+          {/* METRIC GRID */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-8">
+            <div className="bg-slate-50 border border-slate-100 rounded-xl p-4">
+              <p className="text-xs font-medium uppercase tracking-wide text-slate-400">
+                Verification Status
+              </p>
+              <p className="text-base font-semibold text-slate-900 mt-1.5">
+                {report.verification_status || "Processed"}
+              </p>
+            </div>
 
-            {currentRisk.title}
+            <div className="bg-slate-50 border border-slate-100 rounded-xl p-4">
+              <p className="text-xs font-medium uppercase tracking-wide text-slate-400">
+                Document Category
+              </p>
+              <p className="text-base font-semibold text-slate-900 mt-1.5">
+                {report.document_category || "Unknown"}
+              </p>
+            </div>
 
-          </h2>
+            <div className="bg-slate-50 border border-slate-100 rounded-xl p-4">
+              <p className="text-xs font-medium uppercase tracking-wide text-slate-400">
+                Fraud Risk
+              </p>
+              <p className={`text-base font-semibold mt-1.5 ${currentRisk.text}`}>
+                {report.fraud_risk}
+              </p>
+            </div>
+          </div>
 
-          <p className="text-gray-500 mt-4 text-lg">
-
-            This verification result was generated securely
-            through TrustChain AI.
-
-          </p>
-
-        </div>
-
-        {/* DETAILS */}
-        <div className="mt-14 grid grid-cols-1 md:grid-cols-2 gap-6">
-
-          <div className="bg-gray-50 rounded-2xl p-6">
-
-            <p className="text-gray-500 text-sm">
-              Verification Status
+          {/* DOCUMENT HASH */}
+          <div className="mt-6 bg-slate-50 border border-slate-100 rounded-xl p-4">
+            <div className="flex items-center justify-between gap-4">
+              <p className="text-xs font-medium uppercase tracking-wide text-slate-400">
+                SHA-256 Document Hash
+              </p>
+              <button
+                onClick={handleCopyHash}
+                className="text-xs font-semibold text-slate-600 hover:text-slate-900 bg-white border border-slate-200 px-2.5 py-1 rounded-lg transition"
+              >
+                {copiedHash ? "Copied!" : "Copy"}
+              </button>
+            </div>
+            <p className="font-mono text-xs text-slate-700 mt-2 break-all">
+              {report.document_hash || "Unavailable"}
             </p>
-
-            <h3 className="text-2xl font-bold mt-2">
-              {report.verification_status}
-            </h3>
-
           </div>
 
-          <div className="bg-gray-50 rounded-2xl p-6">
-
-            <p className="text-gray-500 text-sm">
-              Document Category
-            </p>
-
-            <h3 className="text-2xl font-bold mt-2">
-              {report.document_category}
-            </h3>
-
-          </div>
-
-          <div className="bg-gray-50 rounded-2xl p-6">
-
-            <p className="text-gray-500 text-sm">
-              Fraud Risk
-            </p>
-
-            <h3 className={`text-2xl font-bold mt-2 ${currentRisk.text}`}>
-
-              {report.fraud_risk}
-
-            </h3>
-
-          </div>
-
-          <div className="bg-gray-50 rounded-2xl p-6">
-
-            <p className="text-gray-500 text-sm">
-              Confidence Score
-            </p>
-
-            <h3 className="text-2xl font-bold mt-2">
-
-              {report.confidence_score}%
-
-            </h3>
-
-          </div>
-
-        </div>
-
-        {/* HASH */}
-        <div className="mt-10 bg-gray-50 rounded-2xl p-6 break-all">
-
-          <p className="text-gray-500 text-sm">
-            Document Hash
+          {/* DISCLAIMER */}
+          <p className="text-xs text-slate-400 mt-8 pt-6 border-t border-slate-100 leading-relaxed">
+            This record confirms the document hash and automated OCR, vision, and
+            forensic analysis stored in TrustChain AI. Automated checks assist
+            human review and do not constitute official government issuer
+            verification.
           </p>
-
-          <h3 className="text-sm font-medium mt-3">
-            {report.document_hash}
-          </h3>
-
         </div>
-
-        {/* FOOTER */}
-        <div className="mt-12 border-t border-gray-100 pt-8 text-center">
-
-          <p className="text-gray-500">
-
-            Verified securely using AI-powered document
-            authentication technology.
-
-          </p>
-
-        </div>
-
-      </div>
-
+      </main>
     </div>
   )
 }

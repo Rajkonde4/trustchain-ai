@@ -99,6 +99,11 @@ export default function Result() {
     }
   }
 
+  const getStatusPill = (flagged) =>
+    flagged
+      ? "bg-amber-50 text-amber-700 border border-amber-200"
+      : "bg-emerald-50 text-emerald-700 border border-emerald-200"
+
   // =========================
   // LOADING STATE
   // =========================
@@ -148,6 +153,17 @@ export default function Result() {
 
   const riskStyle = getRiskStyle(report.fraud_risk)
   const reasons = Array.isArray(report.fraud_reasons) ? report.fraud_reasons : []
+  const vision = report.vision_analysis || null
+  const tampering = report.tampering_analysis || null
+
+  const extractedFields = [
+    { label: "Name", value: report.name },
+    { label: "PAN Number", value: report.pan_number },
+    { label: "Aadhaar Number", value: report.aadhaar_number },
+    { label: "Date of Birth", value: report.dob },
+    { label: "Invoice Number", value: report.invoice_number },
+    { label: "Total Amount", value: report.total_amount },
+  ].filter((f) => f.value && f.value !== "Not Found")
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
@@ -226,6 +242,162 @@ export default function Result() {
             </h2>
           </div>
         </div>
+
+        {/* EXTRACTED FIELDS */}
+        {extractedFields.length > 0 && (
+          <div className="mt-8 bg-white rounded-2xl border border-slate-200/80 shadow-sm p-6">
+            <h2 className="text-lg font-semibold text-slate-900">
+              Extracted Document Fields
+            </h2>
+            <p className="text-sm text-slate-500 mt-1">
+              Structured identifiers parsed from OCR text
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mt-5">
+              {extractedFields.map((field) => (
+                <div
+                  key={field.label}
+                  className="bg-slate-50 border border-slate-100 rounded-xl p-4"
+                >
+                  <p className="text-xs font-medium uppercase tracking-wide text-slate-400">
+                    {field.label}
+                  </p>
+                  <p className="text-sm font-semibold text-slate-900 mt-1 break-all">
+                    {field.value}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* TAMPERING & METADATA FORENSICS */}
+        {tampering && (
+          <div className="mt-8 bg-white rounded-2xl border border-slate-200/80 shadow-sm p-6">
+            <h2 className="text-lg font-semibold text-slate-900">
+              Tampering & Metadata Forensics
+            </h2>
+            <p className="text-sm text-slate-500 mt-1">
+              Error Level Analysis (ELA) and file metadata inspection
+            </p>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-5">
+              {tampering.ela_analysis && (
+                <div className="bg-slate-50 border border-slate-100 rounded-xl p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-sm font-semibold text-slate-900">
+                      Error Level Analysis (ELA)
+                    </p>
+                    <span
+                      className={`px-2.5 py-0.5 rounded-md text-xs font-semibold ${getStatusPill(
+                        tampering.ela_analysis.suspicious_ela
+                      )}`}
+                    >
+                      {tampering.ela_analysis.suspicious_ela ? "Anomaly" : "Normal"}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-2">
+                    Mean: {tampering.ela_analysis.ela_mean} · Max:{" "}
+                    {tampering.ela_analysis.ela_max} · Hotspots:{" "}
+                    {tampering.ela_analysis.hotspot_ratio}
+                  </p>
+                  <p className="text-sm text-slate-700 mt-2">
+                    {tampering.ela_analysis.reason}
+                  </p>
+                </div>
+              )}
+
+              {tampering.metadata_forensics && (
+                <div className="bg-slate-50 border border-slate-100 rounded-xl p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-sm font-semibold text-slate-900">
+                      Metadata Forensics
+                    </p>
+                    <span
+                      className={`px-2.5 py-0.5 rounded-md text-xs font-semibold ${getStatusPill(
+                        tampering.metadata_forensics.has_editing_software
+                      )}`}
+                    >
+                      {tampering.metadata_forensics.has_editing_software
+                        ? "Editor Detected"
+                        : "Clean"}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-2">
+                    Tools:{" "}
+                    {tampering.metadata_forensics.detected_tools?.length
+                      ? tampering.metadata_forensics.detected_tools.join(", ")
+                      : "None"}{" "}
+                    · Stripped:{" "}
+                    {tampering.metadata_forensics.metadata_stripped ? "Yes" : "No"}
+                  </p>
+                  <p className="text-sm text-slate-700 mt-2">
+                    {tampering.metadata_forensics.reason}
+                  </p>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* VISION & COMPRESSION ANALYSIS */}
+        {vision && (
+          <div className="mt-8 bg-white rounded-2xl border border-slate-200/80 shadow-sm p-6">
+            <h2 className="text-lg font-semibold text-slate-900">
+              Vision & Compression Checks
+            </h2>
+            <p className="text-sm text-slate-500 mt-1">
+              Computer vision quality, layout, and JPEG artifact signals
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-5">
+              {vision.blur_analysis && (
+                <div className="bg-slate-50 border border-slate-100 rounded-xl p-4">
+                  <p className="text-xs font-semibold text-slate-500">Blur Score</p>
+                  <p className="text-lg font-bold text-slate-900 mt-1">
+                    {vision.blur_analysis.blur_score}
+                  </p>
+                  <p className="text-xs text-slate-600 mt-1">
+                    {vision.blur_analysis.reason}
+                  </p>
+                </div>
+              )}
+
+              {vision.brightness_analysis && (
+                <div className="bg-slate-50 border border-slate-100 rounded-xl p-4">
+                  <p className="text-xs font-semibold text-slate-500">Brightness</p>
+                  <p className="text-lg font-bold text-slate-900 mt-1">
+                    {vision.brightness_analysis.brightness_score}
+                  </p>
+                  <p className="text-xs text-slate-600 mt-1">
+                    {vision.brightness_analysis.reason}
+                  </p>
+                </div>
+              )}
+
+              {vision.text_region_analysis && (
+                <div className="bg-slate-50 border border-slate-100 rounded-xl p-4">
+                  <p className="text-xs font-semibold text-slate-500">Text Regions</p>
+                  <p className="text-lg font-bold text-slate-900 mt-1">
+                    {vision.text_region_analysis.region_count}
+                  </p>
+                  <p className="text-xs text-slate-600 mt-1">
+                    {vision.text_region_analysis.reason}
+                  </p>
+                </div>
+              )}
+
+              {vision.compression_analysis && (
+                <div className="bg-slate-50 border border-slate-100 rounded-xl p-4">
+                  <p className="text-xs font-semibold text-slate-500">JPEG Compression</p>
+                  <p className="text-lg font-bold text-slate-900 mt-1">
+                    {vision.compression_analysis.blockiness_ratio}x
+                  </p>
+                  <p className="text-xs text-slate-600 mt-1">
+                    {vision.compression_analysis.reason}
+                  </p>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* ANALYSIS FINDINGS */}
         {reasons.length > 0 && (

@@ -1,21 +1,15 @@
 import { useState, useRef, useEffect } from "react"
-
 import { useNavigate } from "react-router-dom"
-
 import Navbar from "../components/Navbar"
 
 export default function Upload() {
-
   const navigate = useNavigate()
-
-  const API_URL = import.meta.env.VITE_API_URL
+  const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000"
 
   const [selectedFile, setSelectedFile] = useState(null)
-
   const [isDragging, setIsDragging] = useState(false)
-
   const [isUploading, setIsUploading] = useState(false)
-
+  const [errorMessage, setErrorMessage] = useState("")
   const fileInputRef = useRef(null)
 
   // =========================
@@ -23,430 +17,280 @@ export default function Upload() {
   // =========================
 
   useEffect(() => {
-
-    const token = localStorage.getItem(
-      "token"
-    )
-
+    const token =
+      localStorage.getItem("token") || localStorage.getItem("access_token")
     if (!token) {
-
       navigate("/login")
     }
-
-  }, [])
-
-  const fileType = selectedFile?.type
+  }, [navigate])
 
   // =========================
   // UPLOAD FUNCTION
   // =========================
 
   const uploadDocument = async (file) => {
-
     if (!file) return
-
-    // =========================
-    // FILE TYPE VALIDATION
-    // =========================
+    setErrorMessage("")
 
     const allowedTypes = [
-
       "application/pdf",
-
       "image/png",
-
       "image/jpeg",
-
-      "image/jpg"
+      "image/jpg",
     ]
 
     if (!allowedTypes.includes(file.type)) {
-
-      alert(
-        "Only PDF, PNG, JPG and JPEG files are allowed."
-      )
-
+      setErrorMessage("Only PDF, PNG, JPG, and JPEG files are supported.")
       return
     }
 
-    // =========================
-    // FILE SIZE VALIDATION
-    // =========================
-
     const maxSize = 10 * 1024 * 1024
-
     if (file.size > maxSize) {
-
-      alert(
-        "File size must be less than 10MB."
-      )
-
+      setErrorMessage("File size must be under 10 MB.")
       return
     }
 
     setSelectedFile(file)
-
     setIsUploading(true)
 
     try {
-
-      const token = localStorage.getItem(
-        "token"
-      )
+      const token =
+        localStorage.getItem("token") || localStorage.getItem("access_token")
 
       const formData = new FormData()
-
       formData.append("file", file)
 
-      const response = await fetch(
-
-        `${API_URL}/upload`,
-
-        {
-
-          method: "POST",
-
-          headers: {
-
-            Authorization: `Bearer ${token}`
-          },
-
-          body: formData
-        }
-      )
+      const response = await fetch(`${API_URL}/upload`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+        body: formData,
+      })
 
       const data = await response.json()
 
-      console.log(data)
-
-      // =========================
-      // FAILED RESPONSE
-      // =========================
-
       if (!data.success) {
-
-        // INVALID TOKEN
         if (
-
-          data.message === "Unauthorized"
-
-          || data.message === "Invalid Token"
+          data.message === "Unauthorized" ||
+          data.message === "Invalid Token"
         ) {
-
-          alert("Please Login Again")
-
           localStorage.clear()
-
           navigate("/login")
-
           return
         }
 
-        // OTHER ERRORS
-        alert(data.message)
-
+        setErrorMessage(data.message || "Document upload failed.")
         setIsUploading(false)
-
         return
       }
 
-      // =========================
-      // SUCCESS
-      // =========================
-
-      navigate(
-        `/result/${data.data.report_id}`
-      )
-
+      navigate(`/result/${data.data.report_id}`)
     } catch (error) {
-
-      console.log(error)
-
-      alert(
-        "Something went wrong while uploading the document."
-      )
-
+      console.error("Upload error:", error)
+      setErrorMessage("Unable to reach the verification server. Please try again.")
     } finally {
-
       setIsUploading(false)
     }
   }
 
   // =========================
-  // FILE CHANGE
+  // EVENT HANDLERS
   // =========================
 
-  const handleFileChange = async (event) => {
-
-    const file = event.target.files[0]
-
+  const handleFileChange = (event) => {
+    const file = event.target.files?.[0]
     uploadDocument(file)
   }
 
-  // =========================
-  // DRAG OVER
-  // =========================
-
   const handleDragOver = (event) => {
-
     event.preventDefault()
-
     setIsDragging(true)
   }
 
-  // =========================
-  // DRAG LEAVE
-  // =========================
-
   const handleDragLeave = () => {
-
     setIsDragging(false)
   }
 
-  // =========================
-  // DROP FILE
-  // =========================
-
-  const handleDrop = async (event) => {
-
+  const handleDrop = (event) => {
     event.preventDefault()
-
     setIsDragging(false)
-
-    const file = event.dataTransfer.files[0]
-
+    const file = event.dataTransfer.files?.[0]
     uploadDocument(file)
   }
 
-  // =========================
-  // REMOVE FILE
-  // =========================
-
   const removeFile = () => {
-
     setSelectedFile(null)
-
+    setErrorMessage("")
     if (fileInputRef.current) {
-
       fileInputRef.current.value = ""
     }
   }
 
+  const formatBytes = (bytes) => {
+    if (!bytes) return "0 KB"
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
+  }
+
   return (
-
-    <div className="min-h-screen bg-[#F5F7FB] text-[#111827]">
-
+    <div className="min-h-screen bg-slate-50 text-slate-900">
       <Navbar />
 
-      <div className="max-w-6xl mx-auto px-6 pt-24">
-
+      <main className="max-w-4xl mx-auto px-6 py-12">
         {/* HEADER */}
-        <div className="text-center">
-
-          <p className="text-[#3B82F6] uppercase tracking-[0.2em] text-sm font-semibold">
-
-            AI Verification Platform
-
-          </p>
-
-          <h1 className="text-5xl md:text-6xl font-bold mt-6 leading-tight">
-
-            Upload Documents
-            <br />
-            For Intelligent Verification
-
-          </h1>
-
-          <p className="text-gray-500 mt-6 text-lg max-w-2xl mx-auto leading-relaxed">
-
-            Detect fraud, analyze metadata,
-            extract text using OCR,
-            and generate AI-powered
-            verification reports.
-
-          </p>
-
+        <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 pb-8 border-b border-slate-200/80">
+          <div>
+            <button
+              onClick={() => navigate("/dashboard")}
+              className="text-sm font-medium text-slate-500 hover:text-slate-900 transition mb-3 inline-flex items-center gap-1.5"
+            >
+              ← Back to Dashboard
+            </button>
+            <h1 className="text-3xl font-bold tracking-tight text-slate-900">
+              Upload Document
+            </h1>
+            <p className="text-sm text-slate-500 mt-1.5">
+              Run OCR extraction, vision checks, JPEG compression analysis, and ELA/metadata forensics.
+            </p>
+          </div>
+          <span className="text-xs font-medium text-slate-500 bg-white border border-slate-200 px-3 py-1.5 rounded-lg self-start sm:self-auto">
+            PDF, PNG, JPG · Max 10 MB
+          </span>
         </div>
 
-        {/* UPLOAD CARD */}
-        <div className="mt-20 flex justify-center">
+        {/* ERROR BANNER */}
+        {errorMessage && (
+          <div className="mt-6 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl px-4 py-3 text-sm font-medium flex items-center justify-between gap-4">
+            <span>{errorMessage}</span>
+            <button
+              onClick={() => setErrorMessage("")}
+              className="text-rose-500 hover:text-rose-700 text-xs font-semibold"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
 
+        {/* DROPZONE CARD */}
+        <div className="mt-8">
           <div
-
-            className={`
-
-              w-full
-              max-w-4xl
-              rounded-3xl
-              p-14
-              text-center
-              shadow-xl
-              transition
-              hover:shadow-2xl
-              hover:-translate-y-1
-              border-2
-
-              ${
-                isDragging
-                  ? "border-[#3B82F6] bg-blue-50"
-                  : "bg-white border border-gray-200"
-              }
-
-            `}
-
             onDragOver={handleDragOver}
-
             onDragLeave={handleDragLeave}
-
             onDrop={handleDrop}
+            className={`rounded-2xl p-10 sm:p-14 text-center border-2 border-dashed transition ${
+              isDragging
+                ? "border-blue-500 bg-blue-50/60"
+                : "bg-white border-slate-300 hover:border-slate-400"
+            }`}
           >
-
-            {/* ICON */}
-            <div className="w-20 h-20 rounded-2xl bg-blue-50 flex items-center justify-center mx-auto mb-8">
-
+            <div className="w-14 h-14 rounded-2xl bg-slate-100 flex items-center justify-center mx-auto mb-5">
               <svg
                 xmlns="http://www.w3.org/2000/svg"
-                className="w-10 h-10 text-[#3B82F6]"
+                className="w-7 h-7 text-slate-700"
                 fill="none"
                 viewBox="0 0 24 24"
                 stroke="currentColor"
-                strokeWidth={2}
+                strokeWidth={1.8}
               >
-
                 <path
                   strokeLinecap="round"
                   strokeLinejoin="round"
-                  d="M7 16V4m0 0L3 8m4-4l4 4m6 8v4m0 0l4-4m-4 4l-4-4"
+                  d="M12 16V4m0 0l-4 4m4-4l4 4M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2"
                 />
-
               </svg>
-
             </div>
 
-            {/* TITLE */}
-            <h2 className="text-3xl font-semibold text-[#111827]">
-
-              {
-                isUploading
-                  ? "Analyzing Document..."
-                  : "Drag & Drop Documents"
-              }
-
+            <h2 className="text-xl font-semibold text-slate-900">
+              {isUploading ? "Analyzing Document..." : "Drag & drop your document here"}
             </h2>
 
-            {/* DESCRIPTION */}
-            <p className="text-gray-500 mt-4">
-
-              {
-                isUploading
-
-                  ? "OCR extraction, fraud analysis and intelligent verification in progress..."
-
-                  : "Upload PDF, PNG, JPG, or scanned documents."
-              }
-
+            <p className="text-sm text-slate-500 mt-2 max-w-md mx-auto">
+              {isUploading
+                ? "Running OCR, field extraction, vision quality checks, and tampering forensics..."
+                : "Supports PAN cards, Aadhaar cards, invoices, and scanned PDFs or images."}
             </p>
 
-            {/* LOADING */}
-            {
+            {isUploading ? (
+              <div className="mt-8 flex flex-col items-center gap-3">
+                <div className="w-10 h-10 border-4 border-slate-200 border-t-slate-900 rounded-full animate-spin" />
+                <span className="text-xs font-medium text-slate-500">
+                  Generating forensic report & PDF...
+                </span>
+              </div>
+            ) : (
+              <label className="inline-block mt-7 bg-slate-900 hover:bg-slate-800 transition text-white px-6 py-3 rounded-xl text-sm font-medium shadow-sm cursor-pointer">
+                Browse Files
+                <input
+                  type="file"
+                  accept=".pdf,.png,.jpg,.jpeg"
+                  className="hidden"
+                  onChange={handleFileChange}
+                  ref={fileInputRef}
+                />
+              </label>
+            )}
 
-              isUploading && (
-
-                <div className="mt-10 flex justify-center">
-
-                  <div className="w-16 h-16 border-4 border-blue-200 border-t-[#3B82F6] rounded-full animate-spin"></div>
-
+            {selectedFile && !isUploading && (
+              <div className="mt-8 bg-slate-50 border border-slate-200/80 rounded-xl px-5 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 text-left">
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-slate-900 truncate">
+                    {selectedFile.name}
+                  </p>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {selectedFile.type || "Document"} · {formatBytes(selectedFile.size)}
+                  </p>
                 </div>
-
-              )
-            }
-
-            {/* BUTTON */}
-            {
-
-              !isUploading && (
-
-                <label className="inline-block mt-10 bg-[#3B82F6] hover:bg-[#2563EB] transition text-white px-8 py-4 rounded-2xl font-medium text-lg shadow-lg cursor-pointer">
-
-                  Browse Files
-
-                  <input
-                    type="file"
-                    className="hidden"
-                    onChange={handleFileChange}
-                    ref={fileInputRef}
-                  />
-
-                </label>
-
-              )
-            }
-
-            {/* SELECTED FILE */}
-            {
-
-              selectedFile && !isUploading && (
-
-                <div className="mt-8 bg-blue-50 border border-blue-100 rounded-2xl px-6 py-5">
-
-                  <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-5">
-
-                    <div className="text-left">
-
-                      <p className="text-lg font-semibold text-[#111827] break-all">
-
-                        {selectedFile.name}
-
-                      </p>
-
-                      <p className="text-sm text-gray-500 mt-1">
-
-                        {fileType}
-
-                      </p>
-
-                    </div>
-
-                    <div className="flex items-center gap-3">
-
-                      <div className="bg-white border border-blue-200 text-[#3B82F6] px-4 py-2 rounded-xl text-sm font-medium shadow-sm">
-
-                        {
-                          fileType?.includes("pdf")
-                            ? "PDF Document"
-                            : fileType?.includes("image")
-                            ? "Image File"
-                            : "Document"
-                        }
-
-                      </div>
-
-                      <button
-
-                        onClick={removeFile}
-
-                        className="bg-red-50 hover:bg-red-100 text-red-500 px-4 py-2 rounded-xl text-sm font-medium transition"
-                      >
-
-                        Remove
-
-                      </button>
-
-                    </div>
-
-                  </div>
-
-                </div>
-
-              )
-            }
-
+                <button
+                  onClick={removeFile}
+                  className="bg-white hover:bg-rose-50 text-rose-600 border border-slate-200 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition shrink-0"
+                >
+                  Remove
+                </button>
+              </div>
+            )}
           </div>
-
         </div>
 
-      </div>
+        {/* PIPELINE OVERVIEW */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-8">
+          <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm">
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+              Step 1 · OCR & Parsing
+            </p>
+            <p className="text-sm font-semibold text-slate-900 mt-1.5">
+              Text & Field Extraction
+            </p>
+            <p className="text-xs text-slate-500 mt-1">
+              Classifies document type and parses structured identifiers.
+            </p>
+          </div>
 
+          <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm">
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+              Step 2 · Vision & Forensics
+            </p>
+            <p className="text-sm font-semibold text-slate-900 mt-1.5">
+              Quality, ELA & Metadata
+            </p>
+            <p className="text-xs text-slate-500 mt-1">
+              Inspects blur, JPEG compression, ELA anomalies, and editor traces.
+            </p>
+          </div>
+
+          <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm">
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+              Step 3 · Report & QR
+            </p>
+            <p className="text-sm font-semibold text-slate-900 mt-1.5">
+              Verifiable PDF Output
+            </p>
+            <p className="text-xs text-slate-500 mt-1">
+              Generates a SHA-256 hashed PDF report with a public verification link.
+            </p>
+          </div>
+        </div>
+      </main>
     </div>
   )
 }
