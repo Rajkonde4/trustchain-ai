@@ -245,6 +245,8 @@ async def upload_file(
         total_amount=total_amount,
         verification_url=verification_url,
         fraud_reasons=fraud_reasons,
+        vision_analysis=vision_analysis,
+        tampering_analysis=tampering_analysis,
     )
 
     # =========================

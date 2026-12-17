@@ -1,4 +1,5 @@
 import io
+import os
 import numpy as np
 import cv2
 from PIL import Image, ImageDraw
@@ -7,6 +8,8 @@ from app.services.tampering_detection_service import (
     analyze_ela,
     analyze_metadata_forensics,
 )
+from types import SimpleNamespace
+from app.services.pdf_service import generate_pdf_report
 from app.services.document_classifier_service import classify_document
 from app.services.ocr_service import extract_text_from_image, extract_text_from_pdf
 from app.services.vision_analysis_service import (
@@ -167,3 +170,56 @@ def test_metadata_forensics_detects_editing_software():
     clean_result = analyze_metadata_forensics(clean_meta)
     _assert_native_types(clean_result)
     assert clean_result["has_editing_software"] is False
+
+def test_pdf_report_generation_with_forensics():
+    import os
+    from types import SimpleNamespace
+    from app.services.pdf_service import generate_pdf_report
+
+    img_bytes = _make_random_image_bytes()
+    vision_analysis = {
+        "blur_analysis": detect_blur(img_bytes),
+        "contour_analysis": detect_document_contour(img_bytes),
+        "screenshot_analysis": detect_screenshot(img_bytes),
+        "brightness_analysis": analyze_brightness(img_bytes),
+        "edge_analysis": analyze_edge_density(img_bytes),
+        "text_region_analysis": detect_text_regions(img_bytes),
+        "crop_analysis": detect_suspicious_crop(img_bytes),
+        "compression_analysis": analyze_compression_artifacts(img_bytes),
+    }
+    tampering_analysis = {
+        "ela_analysis": analyze_ela(img_bytes),
+        "metadata_forensics": analyze_metadata_forensics({"source_type": "image"}),
+    }
+
+    report_id = "pytest_pdf_check"
+    pdf_path = generate_pdf_report(
+        report_id=report_id,
+        file=SimpleNamespace(filename="sample.jpg"),
+        document_category="PAN Card",
+        verification_status="Needs Review",
+        fraud_risk="Medium",
+        confidence_score=75,
+        document_hash="a" * 64,
+        name="TEST USER",
+        pan_number="ABCDE1234F",
+        aadhaar_number="Not Found",
+        dob="01/01/1990",
+        gender="Not Found",
+        invoice_number="Not Found",
+        total_amount="Not Found",
+        verification_url="http://localhost:5173/verify/pytest_pdf_check",
+        fraud_reasons=["Sample forensic finding"],
+        vision_analysis=vision_analysis,
+        tampering_analysis=tampering_analysis,
+    )
+
+    try:
+        assert os.path.exists(pdf_path)
+        assert os.path.getsize(pdf_path) > 1000
+    finally:
+        if os.path.exists(pdf_path):
+            os.remove(pdf_path)
+        qr_path = f"qr_codes/qr_{report_id}.png"
+        if os.path.exists(qr_path):
+            os.remove(qr_path)
