@@ -43,6 +43,7 @@ def analyze_document(
     edge_info = vision_analysis.get("edge_analysis", {})
     text_region_info = vision_analysis.get("text_region_analysis", {})
     crop_info = vision_analysis.get("crop_analysis", {})
+    compression_info = vision_analysis.get("compression_analysis", {})
 
     # =========================
     # 1. IMAGE & OCR QUALITY (SEPARATED FROM FRAUD)
@@ -56,6 +57,11 @@ def analyze_document(
     if brightness_info.get("is_dark"):
         quality_issues.append(
             brightness_info.get("reason", "Image brightness too low")
+        )
+
+    if compression_info.get("heavy_compression_detected"):
+        quality_issues.append(
+            compression_info.get("reason", "Heavy JPEG compression artifacts detected")
         )
 
     if text_length < 50:

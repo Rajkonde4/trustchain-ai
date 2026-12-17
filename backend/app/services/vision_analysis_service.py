@@ -1,5 +1,7 @@
+import io
 import cv2
 import numpy as np
+from PIL import Image
 
 
 # =========================
@@ -259,5 +261,87 @@ def detect_suspicious_crop(image_bytes):
 
     return {
         "suspicious_crop": suspicious,
+        "reason": reason,
+    }
+
+
+# =========================
+# COMPRESSION ARTIFACT ANALYSIS
+# =========================
+
+def analyze_compression_artifacts(image_bytes):
+    np_array = np.frombuffer(image_bytes, np.uint8)
+    image = cv2.imdecode(np_array, cv2.IMREAD_COLOR)
+
+    if image is None:
+        return {
+            "image_format": "UNKNOWN",
+            "blockiness_ratio": 0.0,
+            "quantization_mean": None,
+            "heavy_compression_detected": False,
+            "reason": "Invalid image",
+        }
+
+    image_format = "UNKNOWN"
+    quantization_mean = None
+
+    try:
+        with Image.open(io.BytesIO(image_bytes)) as pil_img:
+            image_format = str(pil_img.format or "UNKNOWN").upper()
+            qtables = getattr(pil_img, "quantization", None)
+            if qtables and 0 in qtables:
+                quantization_mean = round(float(np.mean(qtables[0])), 2)
+    except Exception:
+        pass
+
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY).astype(np.float64)
+    height, width = gray.shape
+
+    blockiness_ratio = 1.0
+    if height >= 16 and width >= 16:
+        # Horizontal differences across columns
+        h_diff = np.abs(gray[:, 1:] - gray[:, :-1])
+        h_boundary_cols = np.arange(7, width - 1, 8)
+        h_mask = np.zeros(width - 1, dtype=bool)
+        h_mask[h_boundary_cols] = True
+
+        h_boundary_mean = float(np.mean(h_diff[:, h_mask]))
+        h_interior_mean = float(np.mean(h_diff[:, ~h_mask]))
+
+        # Vertical differences across rows
+        v_diff = np.abs(gray[1:, :] - gray[:-1, :])
+        v_boundary_rows = np.arange(7, height - 1, 8)
+        v_mask = np.zeros(height - 1, dtype=bool)
+        v_mask[v_boundary_rows] = True
+
+        v_boundary_mean = float(np.mean(v_diff[v_mask, :]))
+        v_interior_mean = float(np.mean(v_diff[~v_mask, :]))
+
+        boundary_avg = (h_boundary_mean + v_boundary_mean) / 2.0
+        interior_avg = (h_interior_mean + v_interior_mean) / 2.0
+
+        if interior_avg > 1e-6:
+            blockiness_ratio = round(float(boundary_avg / interior_avg), 3)
+
+    high_blockiness = bool(blockiness_ratio > 1.25)
+    high_quantization = bool(
+        quantization_mean is not None and quantization_mean > 40.0
+    )
+    heavy_compression = bool(high_blockiness or high_quantization)
+
+    if high_blockiness and high_quantization:
+        reason = "Strong JPEG compression and 8x8 blocking artifacts detected"
+    elif high_blockiness:
+        reason = "Noticeable 8x8 block boundary artifacts detected"
+    elif high_quantization:
+        reason = "Heavy JPEG quantization compression detected"
+    else:
+        reason = "No significant compression artifacts detected"
+
+    return {
+        "image_format": image_format,
+        "blockiness_ratio": float(blockiness_ratio),
+        "quantization_mean": quantization_mean,
+        "heavy_compression_detected": heavy_compression,
         "reason": reason,
     }

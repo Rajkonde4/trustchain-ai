@@ -14,6 +14,7 @@ from app.services.vision_analysis_service import (
     analyze_edge_density,
     detect_text_regions,
     detect_suspicious_crop,
+    analyze_compression_artifacts,
 )
 
 
@@ -118,5 +119,24 @@ def test_vision_pipeline_on_random_image_returns_bson_safe_types():
         "edge_density": analyze_edge_density(img_bytes),
         "text_regions": detect_text_regions(img_bytes),
         "suspicious_crop": detect_suspicious_crop(img_bytes),
+        "compression": analyze_compression_artifacts(img_bytes),
     }
     _assert_native_types(results)
+
+
+def test_compression_artifact_analysis_detects_heavy_jpeg():
+    rng = np.random.default_rng(7)
+    img = rng.integers(0, 256, size=(400, 600, 3), dtype=np.uint8)
+
+    ok_low, buf_low = cv2.imencode(".jpg", img, [int(cv2.IMWRITE_JPEG_QUALITY), 15])
+    assert ok_low
+    low_q_result = analyze_compression_artifacts(buf_low.tobytes())
+    _assert_native_types(low_q_result)
+    assert low_q_result["image_format"] == "JPEG"
+    assert low_q_result["heavy_compression_detected"] is True
+
+    ok_high, buf_high = cv2.imencode(".jpg", img, [int(cv2.IMWRITE_JPEG_QUALITY), 95])
+    assert ok_high
+    high_q_result = analyze_compression_artifacts(buf_high.tobytes())
+    _assert_native_types(high_q_result)
+    assert high_q_result["heavy_compression_detected"] is False

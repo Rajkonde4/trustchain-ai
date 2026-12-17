@@ -30,6 +30,7 @@ from app.services.vision_analysis_service import (
     analyze_edge_density,
     detect_text_regions,
     detect_suspicious_crop,
+    analyze_compression_artifacts,
 )
 
 router = APIRouter()
@@ -113,6 +114,7 @@ async def upload_file(
         edge_analysis = analyze_edge_density(vision_bytes)
         text_region_analysis = detect_text_regions(vision_bytes)
         crop_analysis = detect_suspicious_crop(vision_bytes)
+        compression_analysis = analyze_compression_artifacts(vision_bytes)
 
         image_analysis = analyze_image_quality(vision_bytes)
         blur_score = image_analysis["blur_score"]
@@ -125,6 +127,13 @@ async def upload_file(
         edge_analysis = {"edge_score": 0, "low_edges": False, "reason": "No visual page available"}
         text_region_analysis = {"text_regions_detected": False, "region_count": 0, "reason": "No visual page available"}
         crop_analysis = {"suspicious_crop": False, "reason": "No visual page available"}
+        compression_analysis = {
+            "image_format": "UNKNOWN",
+            "blockiness_ratio": 0.0,
+            "quantization_mean": None,
+            "heavy_compression_detected": False,
+            "reason": "No visual page available",
+        }
         blur_score = 0
         quality_status = "Unknown"
 
@@ -136,6 +145,7 @@ async def upload_file(
         "edge_analysis": edge_analysis,
         "text_region_analysis": text_region_analysis,
         "crop_analysis": crop_analysis,
+        "compression_analysis": compression_analysis,
     }
 
     # =========================
