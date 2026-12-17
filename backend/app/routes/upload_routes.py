@@ -32,6 +32,10 @@ from app.services.vision_analysis_service import (
     detect_suspicious_crop,
     analyze_compression_artifacts,
 )
+from app.services.tampering_detection_service import (
+    analyze_ela,
+    analyze_metadata_forensics,
+)
 
 router = APIRouter()
 
@@ -103,7 +107,7 @@ async def upload_file(
         return error_response(str(e))
 
     # =========================
-    # VISION & IMAGE ANALYSIS
+    # VISION, IMAGE & TAMPERING ANALYSIS
     # =========================
 
     if vision_bytes:
@@ -115,6 +119,7 @@ async def upload_file(
         text_region_analysis = detect_text_regions(vision_bytes)
         crop_analysis = detect_suspicious_crop(vision_bytes)
         compression_analysis = analyze_compression_artifacts(vision_bytes)
+        ela_analysis = analyze_ela(vision_bytes)
 
         image_analysis = analyze_image_quality(vision_bytes)
         blur_score = image_analysis["blur_score"]
@@ -134,8 +139,19 @@ async def upload_file(
             "heavy_compression_detected": False,
             "reason": "No visual page available",
         }
+        ela_analysis = {
+            "ela_applicable": False,
+            "ela_mean": 0.0,
+            "ela_max": 0.0,
+            "ela_std": 0.0,
+            "hotspot_ratio": 0.0,
+            "suspicious_ela": False,
+            "reason": "No visual page available",
+        }
         blur_score = 0
         quality_status = "Unknown"
+
+    metadata_forensics = analyze_metadata_forensics(metadata)
 
     vision_analysis = {
         "blur_analysis": blur_analysis,
@@ -146,6 +162,11 @@ async def upload_file(
         "text_region_analysis": text_region_analysis,
         "crop_analysis": crop_analysis,
         "compression_analysis": compression_analysis,
+    }
+
+    tampering_analysis = {
+        "ela_analysis": ela_analysis,
+        "metadata_forensics": metadata_forensics,
     }
 
     # =========================
@@ -188,6 +209,7 @@ async def upload_file(
         blur_score=blur_score,
         quality_status=quality_status,
         vision_analysis=vision_analysis,
+        tampering_analysis=tampering_analysis,
     )
 
     fraud_risk = analysis["fraud_risk"]
@@ -241,6 +263,7 @@ async def upload_file(
         "extracted_text": extracted_text,
         "metadata": metadata,
         "vision_analysis": vision_analysis,
+        "tampering_analysis": tampering_analysis,
         "verification_url": verification_url,
         "user_email": user_email,
         "name": name,

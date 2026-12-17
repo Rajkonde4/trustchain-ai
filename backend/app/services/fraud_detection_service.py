@@ -26,6 +26,7 @@ def analyze_document(
     blur_score,
     quality_status,
     vision_analysis,
+    tampering_analysis=None,
 ):
     risk_score = 0
     quality_issues = []
@@ -44,6 +45,10 @@ def analyze_document(
     text_region_info = vision_analysis.get("text_region_analysis", {})
     crop_info = vision_analysis.get("crop_analysis", {})
     compression_info = vision_analysis.get("compression_analysis", {})
+
+    tampering_analysis = tampering_analysis or {}
+    ela_info = tampering_analysis.get("ela_analysis", {})
+    meta_forensics = tampering_analysis.get("metadata_forensics", {})
 
     # =========================
     # 1. IMAGE & OCR QUALITY (SEPARATED FROM FRAUD)
@@ -132,16 +137,28 @@ def analyze_document(
             reasons.append("Total amount missing")
 
     # =========================
-    # 4. SUSPICIOUS CONTENT & METADATA SIGNALS
+    # 4. TAMPERING, METADATA & SUSPICIOUS CONTENT SIGNALS
     # =========================
 
-    suspicious_tools = ["photoshop", "canva", "illustrator"]
-    metadata_string = str(metadata or "").lower()
+    if meta_forensics.get("has_editing_software"):
+        risk_score += 25
+        reasons.append(
+            meta_forensics.get("reason", "Editing software metadata detected")
+        )
+    elif not meta_forensics:
+        # Fallback if tampering_analysis was not passed
+        suspicious_tools = ["photoshop", "canva", "illustrator"]
+        metadata_string = str(metadata or "").lower()
+        for tool in suspicious_tools:
+            if tool in metadata_string:
+                risk_score += 25
+                reasons.append(f"Editing software metadata detected: {tool}")
 
-    for tool in suspicious_tools:
-        if tool in metadata_string:
-            risk_score += 25
-            reasons.append(f"Editing software metadata detected: {tool}")
+    if ela_info.get("suspicious_ela"):
+        risk_score += 15
+        reasons.append(
+            ela_info.get("reason", "Localized ELA error-level anomalies detected")
+        )
 
     if not _is_missing(name):
         suspicious_names = ["TEST", "SAMPLE", "DEMO", "UNKNOWN"]

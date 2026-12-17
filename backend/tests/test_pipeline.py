@@ -3,7 +3,10 @@ import numpy as np
 import cv2
 from PIL import Image, ImageDraw
 from reportlab.pdfgen import canvas
-
+from app.services.tampering_detection_service import (
+    analyze_ela,
+    analyze_metadata_forensics,
+)
 from app.services.document_classifier_service import classify_document
 from app.services.ocr_service import extract_text_from_image, extract_text_from_pdf
 from app.services.vision_analysis_service import (
@@ -140,3 +143,27 @@ def test_compression_artifact_analysis_detects_heavy_jpeg():
     high_q_result = analyze_compression_artifacts(buf_high.tobytes())
     _assert_native_types(high_q_result)
     assert high_q_result["heavy_compression_detected"] is False
+
+    # =========================
+# 4. TAMPERING & METADATA TESTS
+# =========================
+
+def test_ela_returns_bson_safe_output():
+    img_bytes = _make_random_image_bytes()
+    result = analyze_ela(img_bytes)
+    _assert_native_types(result)
+    assert result["ela_applicable"] is True
+    assert "suspicious_ela" in result
+
+
+def test_metadata_forensics_detects_editing_software():
+    edited_meta = {"source_type": "pdf", "producer": "Adobe Photoshop 2025"}
+    result = analyze_metadata_forensics(edited_meta)
+    _assert_native_types(result)
+    assert result["has_editing_software"] is True
+    assert "photoshop" in result["detected_tools"]
+
+    clean_meta = {"source_type": "image", "format": "JPEG", "mode": "RGB", "size": (800, 600)}
+    clean_result = analyze_metadata_forensics(clean_meta)
+    _assert_native_types(clean_result)
+    assert clean_result["has_editing_software"] is False
