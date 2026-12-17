@@ -1,75 +1,89 @@
-import fitz
 import io
-
+import pymupdf
 import pytesseract
-
 from PIL import Image
+
 
 # =========================
 # EXTRACT TEXT FROM PDF
 # =========================
 
 def extract_text_from_pdf(contents):
-
     extracted_text = ""
-
     metadata = {}
+    first_page_image_bytes = None
 
-    pdf_document = fitz.open(
-        stream=contents,
-        filetype="pdf"
-    )
-
-    metadata["pages"] = len(pdf_document)
-
-    for page_number in range(len(pdf_document)):
-
-        page = pdf_document.load_page(
-            page_number
+    try:
+        pdf_document = pymupdf.open(
+            stream=contents,
+            filetype="pdf"
         )
+    except Exception as e:
+        raise ValueError(f"Invalid or corrupted PDF file: {e}")
 
-        pix = page.get_pixmap()
+    try:
+        metadata["pages"] = len(pdf_document)
+        metadata["source_type"] = "pdf"
 
-        image_bytes = pix.tobytes("png")
+        if pdf_document.metadata:
+            for key, value in pdf_document.metadata.items():
+                if value:
+                    metadata[key] = str(value)
 
-        image = Image.open(
-            io.BytesIO(image_bytes)
-        )
+        ocr_pages = 0
+        text_pages = 0
 
-        page_text = pytesseract.image_to_string(
-            image
-        )
+        for page_number in range(len(pdf_document)):
+            page = pdf_document.load_page(page_number)
 
-        extracted_text += page_text + "\n"
+            # Render first page at higher resolution for visual analysis
+            if page_number == 0:
+                pix_preview = page.get_pixmap(matrix=pymupdf.Matrix(2, 2))
+                first_page_image_bytes = pix_preview.tobytes("png")
 
-    return extracted_text, metadata
+            # Try native selectable text first
+            native_text = page.get_text("text").strip()
+
+            if len(native_text) >= 20:
+                extracted_text += native_text + "\n"
+                text_pages += 1
+            else:
+                # Fallback to OCR for scanned pages
+                pix = page.get_pixmap(matrix=pymupdf.Matrix(2, 2))
+                image_bytes = pix.tobytes("png")
+                image = Image.open(io.BytesIO(image_bytes))
+                page_text = pytesseract.image_to_string(image)
+                extracted_text += page_text + "\n"
+                ocr_pages += 1
+
+        metadata["text_pages"] = text_pages
+        metadata["ocr_pages"] = ocr_pages
+    finally:
+        pdf_document.close()
+
+    return extracted_text, metadata, first_page_image_bytes
+
 
 # =========================
 # EXTRACT TEXT FROM IMAGE
 # =========================
 
 def extract_text_from_image(contents):
+    metadata = {"source_type": "image"}
 
-    metadata = {}
-
-    image = Image.open(
-        io.BytesIO(contents)
-    )
+    try:
+        image = Image.open(io.BytesIO(contents))
+    except Exception as e:
+        raise ValueError(f"Invalid or corrupted image file: {e}")
 
     metadata["format"] = image.format
-
     metadata["mode"] = image.mode
-
     metadata["size"] = image.size
 
     exif_data = image.getexif()
-
     for tag_id, value in exif_data.items():
-
         metadata[str(tag_id)] = str(value)
 
-    extracted_text = pytesseract.image_to_string(
-        image
-    )
+    extracted_text = pytesseract.image_to_string(image)
 
     return extracted_text, metadata

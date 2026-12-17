@@ -1,467 +1,210 @@
 import re
 
+
+# =========================
+# HELPER: FIELD PRESENCE
+# =========================
+
+def _is_missing(value):
+    return not value or value in ("Not Found", "Not Extracted", "Unknown")
+
+
 # =========================
 # FRAUD ANALYSIS ENGINE
 # =========================
 
 def analyze_document(
-
     extracted_text,
-
     metadata,
-
     document_category,
-
     pan_number,
-
     aadhaar_number,
-
     name,
-
     dob,
-
     invoice_number,
-
     total_amount,
-
     blur_score,
-
     quality_status,
-
-    vision_analysis
+    vision_analysis,
 ):
-
     risk_score = 0
-
+    quality_issues = []
     reasons = []
 
+    text = (extracted_text or "").strip()
+    text_length = len(text)
+    word_count = len(text.split()) if text else 0
+
+    vision_analysis = vision_analysis or {}
+    blur_info = vision_analysis.get("blur_analysis", {})
+    contour_info = vision_analysis.get("contour_analysis", {})
+    screenshot_info = vision_analysis.get("screenshot_analysis", {})
+    brightness_info = vision_analysis.get("brightness_analysis", {})
+    edge_info = vision_analysis.get("edge_analysis", {})
+    text_region_info = vision_analysis.get("text_region_analysis", {})
+    crop_info = vision_analysis.get("crop_analysis", {})
+
     # =========================
-    # UNKNOWN DOCUMENT
+    # 1. IMAGE & OCR QUALITY (SEPARATED FROM FRAUD)
     # =========================
 
-    if document_category == "Unknown Document":
+    if blur_info.get("is_blurry") or quality_status in ("Very Blurry", "Blurry"):
+        quality_issues.append(
+            blur_info.get("reason", "Image appears blurry")
+        )
 
+    if brightness_info.get("is_dark"):
+        quality_issues.append(
+            brightness_info.get("reason", "Image brightness too low")
+        )
+
+    if text_length < 50:
+        quality_issues.append("Very low OCR text extracted")
+    elif word_count < 10:
+        quality_issues.append("Low readable content detected")
+    elif word_count > 0 and (text_length / word_count) < 3:
+        quality_issues.append("Poor OCR readability detected")
+
+    if edge_info.get("low_edges"):
+        quality_issues.append(
+            edge_info.get("reason", "Very low document edge density")
+        )
+
+    if not text_region_info.get("text_regions_detected", True):
+        quality_issues.append(
+            text_region_info.get("reason", "Very few text regions detected")
+        )
+
+    # =========================
+    # 2. DOCUMENT CLASSIFICATION
+    # =========================
+
+    is_unknown = document_category == "Unknown Document"
+    if is_unknown:
         risk_score += 30
-
-        reasons.append(
-            "Document type could not be identified"
-        )
-
-        # =========================
-    # OCR QUALITY ANALYSIS
-    # =========================
-
-    text_length = len(
-        extracted_text.strip()
-    )
-
-    word_count = len(
-        extracted_text.split()
-    )
-
-    # VERY LOW TEXT
-
-    if text_length < 50:
-
-        risk_score += 25
-
-        reasons.append(
-            "Very low OCR text extracted"
-        )
-
-        # =========================
-    # OCR QUALITY ANALYSIS
-    # =========================
-
-    text_length = len(extracted_text)
-
-    word_count = len(
-        extracted_text.split()
-    )
-
-    # VERY LOW TEXT
-
-    if text_length < 50:
-
-        risk_score += 25
-
-        reasons.append(
-            "Very low OCR text extracted"
-        )
-
-    # LOW WORD COUNT
-
-    if word_count < 10:
-
-        risk_score += 15
-
-        reasons.append(
-            "Document readability is poor"
-        )
-
-    # SUSPICIOUS OCR QUALITY
-
-    if (
-
-        text_length > 0
-
-        and word_count <= 3
-    ):
-
-        risk_score += 20
-
-        reasons.append(
-            "OCR quality appears suspiciously low"
-        )
-
-    # LOW WORD COUNT
-
-    if word_count < 10:
-
-        risk_score += 15
-
-        reasons.append(
-            "Low readable content detected"
-        )
-
-    # SUSPICIOUS OCR QUALITY
-
-    if (
-
-        text_length > 0
-
-        and word_count > 0
-
-        and text_length / word_count < 3
-    ):
-
-        risk_score += 10
-
-        reasons.append(
-            "Poor OCR readability detected"
-        )
+        reasons.append("Document type could not be identified")
 
     # =========================
-    # MISSING NAME
-    # =========================
-
-    if name == "Not Extracted":
-
-        risk_score += 10
-
-        reasons.append(
-            "Name could not be extracted"
-        )
-
-    # =========================
-    # PAN VALIDATION
-    # =========================
-
-    if (
-
-        document_category == "PAN Card"
-
-        and pan_number == "Not Found"
-    ):
-
-        risk_score += 25
-
-        reasons.append(
-            "PAN number missing"
-        )
-
-    # =========================
-    # AADHAAR VALIDATION
-    # =========================
-
-    if (
-
-        document_category == "Aadhaar Card"
-
-        and aadhaar_number == "Not Found"
-    ):
-
-        risk_score += 25
-
-        reasons.append(
-            "Aadhaar number missing"
-        )
-
-    # =========================
-    # METADATA ANALYSIS
-    # =========================
-
-    suspicious_tools = [
-
-        "photoshop",
-
-        "canva",
-
-        "illustrator"
-    ]
-
-    metadata_string = str(metadata).lower()
-
-    for tool in suspicious_tools:
-
-        if tool in metadata_string:
-
-            risk_score += 20
-
-            reasons.append(
-                f"Suspicious editing tool detected: {tool}"
-            )
-
-
-        # =========================
-    # EXTRACTION COMPLETENESS
-    # =========================
-
-    missing_fields = 0
-
-    important_fields = [
-
-        name,
-
-        pan_number,
-
-        aadhaar_number,
-
-        dob
-    ]
-
-    for field in important_fields:
-
-        if (
-
-            field == "Not Found"
-
-            or field == "Not Extracted"
-        ):
-
-            missing_fields += 1
-
-    # TOO MANY MISSING FIELDS
-
-    if missing_fields >= 3:
-
-        risk_score += 20
-
-        reasons.append(
-            "Multiple important fields missing"
-        )
-
-    elif missing_fields >= 1:
-
-        risk_score += 10
-
-        reasons.append(
-            "Some important fields missing"
-        )
-
-    # =========================
-    # PAN FORMAT VALIDATION
+    # 3. CATEGORY-SPECIFIC FIELD & FORMAT CHECKS
     # =========================
 
     if document_category == "PAN Card":
-
-        valid_pan = re.match(
-
-            r"^[A-Z]{5}[0-9]{4}[A-Z]{1}$",
-
-            pan_number
-        )
-
-        if not valid_pan:
-
+        if _is_missing(pan_number):
             risk_score += 25
-
-            reasons.append(
-                "Invalid PAN format detected"
-            )
-
-    # =========================
-    # AADHAAR VALIDATION
-    # =========================
-
-    if document_category == "Aadhaar Card":
-
-        valid_aadhaar = re.match(
-
-            r"^\d{4}\s\d{4}\s\d{4}$",
-
-            aadhaar_number
-        )
-
-        if not valid_aadhaar:
-
+            reasons.append("PAN number missing")
+        elif not re.match(r"^[A-Z]{5}[0-9]{4}[A-Z]{1}$", pan_number):
             risk_score += 25
+            reasons.append("Invalid PAN format detected")
 
-            reasons.append(
-                "Invalid Aadhaar format detected"
-            )
+        if _is_missing(name):
+            risk_score += 10
+            reasons.append("Name could not be extracted")
 
-    # =========================
-    # SUSPICIOUS NAME CHECK
-    # =========================
+        if _is_missing(dob):
+            risk_score += 10
+            reasons.append("Date of birth could not be extracted")
 
-    suspicious_names = [
+    elif document_category == "Aadhaar Card":
+        if _is_missing(aadhaar_number):
+            risk_score += 25
+            reasons.append("Aadhaar number missing")
+        elif not re.match(r"^\d{4}\s\d{4}\s\d{4}$", aadhaar_number):
+            risk_score += 25
+            reasons.append("Invalid Aadhaar format detected")
 
-        "TEST",
+        if _is_missing(name):
+            risk_score += 10
+            reasons.append("Name could not be extracted")
 
-        "SAMPLE",
-
-        "DEMO",
-
-        "UNKNOWN"
-    ]
-
-    for suspicious in suspicious_names:
-
-        if suspicious in name.upper():
-
+    elif document_category == "Invoice":
+        if _is_missing(invoice_number):
             risk_score += 15
+            reasons.append("Invoice number missing")
 
-            reasons.append(
-                "Suspicious placeholder name detected"
-            )
+        if _is_missing(total_amount):
+            risk_score += 15
+            reasons.append("Total amount missing")
 
     # =========================
-    # IMAGE QUALITY VALIDATION
+    # 4. SUSPICIOUS CONTENT & METADATA SIGNALS
     # =========================
 
-    if quality_status == "Very Blurry":
+    suspicious_tools = ["photoshop", "canva", "illustrator"]
+    metadata_string = str(metadata or "").lower()
 
-        risk_score += 30
+    for tool in suspicious_tools:
+        if tool in metadata_string:
+            risk_score += 25
+            reasons.append(f"Editing software metadata detected: {tool}")
 
-        reasons.append(
-            "Very blurry image detected"
-        )
+    if not _is_missing(name):
+        suspicious_names = ["TEST", "SAMPLE", "DEMO", "UNKNOWN"]
+        for suspicious in suspicious_names:
+            if suspicious in name.upper():
+                risk_score += 20
+                reasons.append("Suspicious placeholder name detected")
+                break
 
-    elif quality_status == "Blurry":
+    # =========================
+    # 5. VISUAL / LAYOUT HEURISTICS
+    # =========================
 
+    if not contour_info.get("document_detected", True):
         risk_score += 15
-
         reasons.append(
-            "Blurry image quality detected"
+            contour_info.get("reason", "No document boundary detected")
         )
 
-
-        # =========================
-    # BLUR ANALYSIS
-    # =========================
-
-    if vision_analysis["blur_analysis"]["is_blurry"]:
-
-        risk_score += 25
-
-        reasons.append(
-
-            vision_analysis["blur_analysis"]["reason"]
-        )
-
-    # =========================
-    # DOCUMENT CONTOUR ANALYSIS
-    # =========================
-
-    if not vision_analysis["contour_analysis"]["document_detected"]:
-
-        risk_score += 20
-
-        reasons.append(
-
-            vision_analysis["contour_analysis"]["reason"]
-        )
-
-    # =========================
-    # SCREENSHOT ANALYSIS
-    # =========================
-
-    if vision_analysis["screenshot_analysis"]["is_screenshot"]:
-
-        risk_score += 20
-
-        reasons.append(
-
-            vision_analysis["screenshot_analysis"]["reason"]
-        )
-
-    # =========================
-    # BRIGHTNESS ANALYSIS
-    # =========================
-
-    if vision_analysis["brightness_analysis"]["is_dark"]:
-
+    if screenshot_info.get("is_screenshot"):
         risk_score += 15
-
         reasons.append(
-
-            vision_analysis["brightness_analysis"]["reason"]
+            screenshot_info.get("reason", "Possible mobile screenshot detected")
         )
 
-    # =========================
-    # EDGE DENSITY ANALYSIS
-    # =========================
-
-    if vision_analysis["edge_analysis"]["low_edges"]:
-
-        risk_score += 15
-
+    if crop_info.get("suspicious_crop"):
+        risk_score += 10
         reasons.append(
-
-            vision_analysis["edge_analysis"]["reason"]
+            crop_info.get("reason", "Suspicious crop dimensions detected")
         )
 
-        # =========================
-    # TEXT REGION ANALYSIS
-    # =========================
-
-    if not vision_analysis["text_region_analysis"]["text_regions_detected"]:
-
-        risk_score += 20
-
-        reasons.append(
-
-            vision_analysis["text_region_analysis"]["reason"]
-        )
+    # Combine quality findings into the explanation list
+    all_reasons = reasons + quality_issues
 
     # =========================
-    # FINAL FRAUD RISK
+    # 6. FINAL STATUS & RISK CLASSIFICATION
     # =========================
 
-    if risk_score >= 60:
-
-        fraud_risk = "High"
-
-        verification_status = "Suspicious"
-
-    elif risk_score >= 30:
-
-        fraud_risk = "Medium"
-
-        verification_status = "Needs Review"
-
-    else:
-
-        fraud_risk = "Low"
-
-        verification_status = "Verified"
-
-    confidence_score = max(
-        100 - risk_score,
-        5
+    severe_quality_failure = (
+        len(quality_issues) >= 3 and risk_score < 40 and not is_unknown
     )
 
+    if is_unknown and (text_length < 50 or risk_score >= 45):
+        fraud_risk = "High"
+        verification_status = "Unrecognized Document"
+    elif risk_score >= 60:
+        fraud_risk = "High"
+        verification_status = "High Risk"
+    elif severe_quality_failure:
+        fraud_risk = "Medium"
+        verification_status = "Insufficient Quality"
+    elif risk_score >= 25 or len(quality_issues) >= 1:
+        fraud_risk = "Medium"
+        verification_status = "Needs Review"
+    else:
+        fraud_risk = "Low"
+        verification_status = "Checks Passed"
+
+    if not all_reasons:
+        all_reasons.append(
+            "Implemented format, OCR, and visual checks passed (does not prove issuer authenticity)"
+        )
+
+    confidence_score = max(100 - risk_score - (len(quality_issues) * 5), 5)
+
     return {
-
         "fraud_risk": fraud_risk,
-
         "verification_status": verification_status,
-
         "confidence_score": confidence_score,
-
         "risk_score": risk_score,
-
-        "reasons": reasons
+        "reasons": all_reasons,
     }
-
