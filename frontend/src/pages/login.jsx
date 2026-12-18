@@ -1,204 +1,130 @@
 import { useState } from "react"
-import { Link } from "react-router-dom"
+import { Link, useNavigate } from "react-router-dom"
 
 export default function Login() {
+  const navigate = useNavigate()
+  const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000"
 
   const [email, setEmail] = useState("")
-
   const [password, setPassword] = useState("")
-
   const [loading, setLoading] = useState(false)
-
   const [error, setError] = useState("")
 
-  const handleLogin = async () => {
+  const handleLogin = async (e) => {
+    e.preventDefault()
 
-    // VALIDATION
-    if (!email || !password) {
-
-      setError("Please fill all fields")
-
+    if (!email.trim() || !password) {
+      setError("Please enter both email and password.")
       return
     }
 
     setLoading(true)
-
     setError("")
 
     try {
-
-      const response = await fetch(
-        "http://127.0.0.1:8000/login",
-        {
-          method: "POST",
-
-          headers: {
-            "Content-Type": "application/json"
-          },
-
-          body: JSON.stringify({
-            email,
-            password
-          })
-        }
-      )
+      const response = await fetch(`${API_URL}/login`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          email: email.trim(),
+          password,
+        }),
+      })
 
       const data = await response.json()
 
-      console.log(data)
-
       if (data.success) {
-
-  // STORE TOKEN
-  localStorage.setItem(
-
-    "token",
-
-    data.data.access_token
-  )
-
-  // STORE USER
-  localStorage.setItem(
-
-    "user",
-
-    JSON.stringify(
-      data.data.user
-    )
-  )
-
-  // REDIRECT
-  window.location.href = "/dashboard"
-
-} else {
-
-  setError(
-
-    data.message || "Invalid Credentials"
-  )
-}
-
-    } catch (error) {
-
-      console.log(error)
-
-      setError("Login Failed")
+        localStorage.setItem("token", data.data.access_token)
+        localStorage.setItem("user", JSON.stringify(data.data.user))
+        navigate("/dashboard")
+      } else {
+        setError(data.message || "Invalid credentials.")
+      }
+    } catch (err) {
+      console.error("Login error:", err)
+      setError("Unable to reach the server. Please try again.")
+    } finally {
+      setLoading(false)
     }
-
-    setLoading(false)
   }
 
   return (
+    <div className="min-h-screen bg-slate-50 text-slate-900 flex items-center justify-center px-6 py-12">
+      <div className="w-full max-w-md">
+        {/* BRAND */}
+        <div className="text-center mb-8">
+          <Link to="/" className="text-2xl font-bold tracking-tight text-slate-900">
+            TrustChain <span className="text-blue-600">AI</span>
+          </Link>
+          <p className="text-sm text-slate-500 mt-1.5">
+            Sign in to your document verification workspace
+          </p>
+        </div>
 
-    <div className="min-h-screen bg-[#F5F7FB] flex items-center justify-center p-6">
-
-      <div className="bg-white shadow-2xl rounded-3xl p-10 w-full max-w-md">
-
-        {/* HEADER */}
-        <div className="text-center">
-
-          <h1 className="text-5xl font-bold text-[#3B82F6]">
-            TrustChain AI
-          </h1>
-
-          <p className="mt-4 text-gray-500">
-            Secure Login Portal
+        {/* CARD */}
+        <div className="bg-white border border-slate-200/80 rounded-2xl shadow-sm p-8">
+          <h1 className="text-xl font-bold text-slate-900">Welcome back</h1>
+          <p className="text-sm text-slate-500 mt-1">
+            Enter your credentials to access your reports.
           </p>
 
-        </div>
-
-        {/* ERROR MESSAGE */}
-        {
-
-          error && (
-
-            <div className="mt-6 bg-red-50 border border-red-200 text-red-500 p-4 rounded-2xl text-sm">
-
+          {error && (
+            <div className="mt-5 bg-rose-50 border border-rose-200 text-rose-700 px-4 py-3 rounded-xl text-sm font-medium">
               {error}
+            </div>
+          )}
 
+          <form onSubmit={handleLogin} className="mt-6 space-y-5">
+            <div>
+              <label className="block text-sm font-medium text-slate-700">
+                Email
+              </label>
+              <input
+                type="email"
+                autoComplete="email"
+                placeholder="you@example.com"
+                className="w-full mt-1.5 px-4 py-3 rounded-xl border border-slate-200 bg-slate-50/50 text-sm text-slate-900 outline-none focus:bg-white focus:border-slate-900 transition"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
             </div>
 
-          )
-        }
+            <div>
+              <label className="block text-sm font-medium text-slate-700">
+                Password
+              </label>
+              <input
+                type="password"
+                autoComplete="current-password"
+                placeholder="••••••••"
+                className="w-full mt-1.5 px-4 py-3 rounded-xl border border-slate-200 bg-slate-50/50 text-sm text-slate-900 outline-none focus:bg-white focus:border-slate-900 transition"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            </div>
 
-        {/* FORM */}
-        <div className="mt-10 space-y-6">
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full bg-slate-900 hover:bg-slate-800 disabled:opacity-60 transition text-white py-3 rounded-xl text-sm font-semibold shadow-sm"
+            >
+              {loading ? "Signing in..." : "Sign In"}
+            </button>
+          </form>
 
-          {/* EMAIL */}
-          <div>
-
-            <label className="text-sm font-medium">
-              Email
-            </label>
-
-            <input
-              type="email"
-              placeholder="Enter email"
-              className="w-full mt-2 p-4 rounded-2xl border border-gray-300 outline-none focus:border-[#3B82F6]"
-              value={email}
-              onChange={(e) =>
-                setEmail(e.target.value)
-              }
-            />
-
-          </div>
-
-          {/* PASSWORD */}
-          <div>
-
-            <label className="text-sm font-medium">
-              Password
-            </label>
-
-            <input
-              type="password"
-              placeholder="Enter password"
-              className="w-full mt-2 p-4 rounded-2xl border border-gray-300 outline-none focus:border-[#3B82F6]"
-              value={password}
-              onChange={(e) =>
-                setPassword(e.target.value)
-              }
-            />
-
-          </div>
-
-          {/* LOGIN BUTTON */}
-          <button
-            onClick={handleLogin}
-            disabled={loading}
-            className="w-full bg-[#3B82F6] hover:bg-blue-600 transition-all text-white p-4 rounded-2xl font-bold text-lg"
-          >
-
-            {
-
-              loading
-                ? "Logging In..."
-                : "Login"
-
-            }
-
-          </button>
-
-          {/* SIGNUP LINK */}
-          <div className="text-center text-gray-500 text-sm">
-
-            Don’t have an account?
-
+          <p className="text-center text-sm text-slate-500 mt-6">
+            Don&apos;t have an account?{" "}
             <Link
               to="/signup"
-              className="text-[#3B82F6] font-medium ml-2 hover:underline"
+              className="text-blue-600 font-semibold hover:underline"
             >
-
               Create Account
-
             </Link>
-
-          </div>
-
+          </p>
         </div>
-
       </div>
-
     </div>
   )
 }
