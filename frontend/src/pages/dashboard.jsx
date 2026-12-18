@@ -81,7 +81,7 @@ export default function Dashboard() {
 
   const handleLogout = () => {
     localStorage.clear()
-    navigate("/login")
+    navigate("/")
   }
 
   // =========================
