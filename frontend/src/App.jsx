@@ -1,5 +1,4 @@
 import { BrowserRouter, Routes, Route } from "react-router-dom"
-
 import Home from "./pages/home"
 import Login from "./pages/Login"
 import Dashboard from "./pages/dashboard"
