@@ -9,6 +9,16 @@ def _is_missing(value):
     return not value or value in ("Not Found", "Not Extracted", "Unknown")
 
 
+def _dedupe_preserve_order(items):
+    seen = set()
+    result = []
+    for item in items:
+        if item and item not in seen:
+            seen.add(item)
+            result.append(item)
+    return result
+
+
 # =========================
 # FRAUD ANALYSIS ENGINE
 # =========================
@@ -86,6 +96,8 @@ def analyze_document(
             text_region_info.get("reason", "Very few text regions detected")
         )
 
+    quality_issues = _dedupe_preserve_order(quality_issues)
+
     # =========================
     # 2. DOCUMENT CLASSIFICATION
     # =========================
@@ -99,11 +111,14 @@ def analyze_document(
     # 3. CATEGORY-SPECIFIC FIELD & FORMAT CHECKS
     # =========================
 
+    normalized_pan = (pan_number or "").strip().upper()
+    normalized_aadhaar = re.sub(r"\s+", " ", (aadhaar_number or "").strip())
+
     if document_category == "PAN Card":
-        if _is_missing(pan_number):
+        if _is_missing(normalized_pan):
             risk_score += 25
             reasons.append("PAN number missing")
-        elif not re.match(r"^[A-Z]{5}[0-9]{4}[A-Z]{1}$", pan_number):
+        elif not re.match(r"^[A-Z]{5}[0-9]{4}[A-Z]{1}$", normalized_pan):
             risk_score += 25
             reasons.append("Invalid PAN format detected")
 
@@ -116,10 +131,10 @@ def analyze_document(
             reasons.append("Date of birth could not be extracted")
 
     elif document_category == "Aadhaar Card":
-        if _is_missing(aadhaar_number):
+        if _is_missing(normalized_aadhaar):
             risk_score += 25
             reasons.append("Aadhaar number missing")
-        elif not re.match(r"^\d{4}\s\d{4}\s\d{4}$", aadhaar_number):
+        elif not re.match(r"^\d{4}\s\d{4}\s\d{4}$", normalized_aadhaar):
             risk_score += 25
             reasons.append("Invalid Aadhaar format detected")
 
@@ -146,7 +161,6 @@ def analyze_document(
             meta_forensics.get("reason", "Editing software metadata detected")
         )
     elif not meta_forensics:
-        # Fallback if tampering_analysis was not passed
         suspicious_tools = ["photoshop", "canva", "illustrator"]
         metadata_string = str(metadata or "").lower()
         for tool in suspicious_tools:
@@ -190,8 +204,8 @@ def analyze_document(
             crop_info.get("reason", "Suspicious crop dimensions detected")
         )
 
-    # Combine quality findings into the explanation list
-    all_reasons = reasons + quality_issues
+    reasons = _dedupe_preserve_order(reasons)
+    all_reasons = _dedupe_preserve_order(reasons + quality_issues)
 
     # =========================
     # 6. FINAL STATUS & RISK CLASSIFICATION
@@ -222,12 +236,14 @@ def analyze_document(
             "Implemented format, OCR, and visual checks passed (does not prove issuer authenticity)"
         )
 
-    confidence_score = max(100 - risk_score - (len(quality_issues) * 5), 5)
+    quality_penalty = min(len(quality_issues) * 3, 15)
+    confidence_score = max(100 - risk_score - quality_penalty, 5)
 
     return {
         "fraud_risk": fraud_risk,
         "verification_status": verification_status,
         "confidence_score": confidence_score,
         "risk_score": risk_score,
+        "quality_issues": quality_issues,
         "reasons": all_reasons,
     }

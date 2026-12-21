@@ -1,5 +1,7 @@
 import os
+import re
 from datetime import datetime, timezone
+from pathlib import Path
 import qrcode
 
 from reportlab.lib import colors
@@ -15,11 +17,24 @@ from reportlab.platypus import (
     Image as RLImage,
 )
 
+BASE_DIR = Path(__file__).resolve().parents[2]
+REPORTS_DIR = Path(os.getenv("REPORTS_DIR", BASE_DIR / "reports"))
+QR_CODES_DIR = Path(os.getenv("QR_CODES_DIR", BASE_DIR / "qr_codes"))
+
 
 def _safe(value, default="Not Found"):
     if value is None or str(value).strip() == "":
         return default
     return str(value)
+
+
+def _mask_aadhaar(value):
+    if value is None or str(value).strip() == "" or str(value).strip() in ("Not Found", "Not Extracted", "Unknown"):
+        return _safe(value)
+    digits = re.sub(r"\D", "", str(value))
+    if len(digits) == 12:
+        return f"XXXX XXXX {digits[-4:]}"
+    return "XXXX XXXX XXXX"
 
 
 def _risk_color(fraud_risk):
@@ -55,11 +70,11 @@ def generate_pdf_report(
     vision_analysis=None,
     tampering_analysis=None,
 ):
-    os.makedirs("reports", exist_ok=True)
-    os.makedirs("qr_codes", exist_ok=True)
+    REPORTS_DIR.mkdir(parents=True, exist_ok=True)
+    QR_CODES_DIR.mkdir(parents=True, exist_ok=True)
 
-    pdf_file = f"reports/report_{report_id}.pdf"
-    qr_path = f"qr_codes/qr_{report_id}.png"
+    pdf_path = REPORTS_DIR / f"report_{report_id}.pdf"
+    qr_path = QR_CODES_DIR / f"qr_{report_id}.png"
 
     # =========================
     # GENERATE QR
@@ -73,7 +88,7 @@ def generate_pdf_report(
     # =========================
 
     doc = SimpleDocTemplate(
-        pdf_file,
+        str(pdf_path),
         pagesize=A4,
         rightMargin=36,
         leftMargin=36,
@@ -197,7 +212,7 @@ def generate_pdf_report(
         ["Field", "Extracted Value"],
         ["Name", Paragraph(_safe(name), cell_style)],
         ["PAN Number", Paragraph(_safe(pan_number), cell_style)],
-        ["Aadhaar Number", Paragraph(_safe(aadhaar_number), cell_style)],
+        ["Aadhaar Number", Paragraph(_mask_aadhaar(aadhaar_number), cell_style)],
         ["Date of Birth", Paragraph(_safe(dob), cell_style)],
         ["Invoice Number", Paragraph(_safe(invoice_number), cell_style)],
         ["Total Amount", Paragraph(_safe(total_amount), cell_style)],
@@ -309,7 +324,7 @@ def generate_pdf_report(
 
     elements.append(Paragraph("6. Online Verification", section_style))
 
-    qr_image = RLImage(qr_path, width=110, height=110)
+    qr_image = RLImage(str(qr_path), width=110, height=110)
     qr_table = Table(
         [
             [
@@ -337,6 +352,13 @@ def generate_pdf_report(
     # BUILD PDF
     # =========================
 
-    doc.build(elements)
+    try:
+        doc.build(elements)
+    finally:
+        if qr_path.exists():
+            try:
+                qr_path.unlink()
+            except OSError:
+                pass
 
-    return pdf_file
+    return str(pdf_path)

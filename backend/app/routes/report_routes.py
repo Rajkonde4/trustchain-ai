@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse
@@ -10,7 +11,9 @@ from app.dependencies.auth import (
 
 router = APIRouter()
 reports_collection = None
-REPORTS_DIR = os.path.abspath("reports")
+
+BASE_DIR = Path(__file__).resolve().parents[2]
+REPORTS_DIR = os.path.abspath(os.getenv("REPORTS_DIR", str(BASE_DIR / "reports")))
 
 
 def _safe_report_path(report_id: str, stored_path: str | None) -> str:

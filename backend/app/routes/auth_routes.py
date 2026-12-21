@@ -1,4 +1,4 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException, status
 
 from app.utils.auth_utils import (
     hash_password,
@@ -28,18 +28,26 @@ users_collection = None
 # SIGNUP
 # =========================
 
-@router.post("/signup", response_model=StandardResponse)
+@router.post(
+    "/signup",
+    response_model=StandardResponse,
+    status_code=status.HTTP_201_CREATED,
+)
 def signup(data: SignupRequest):
-    existing_user = users_collection.find_one({"email": data.email})
+    normalized_email = data.email.strip().lower()
+    existing_user = users_collection.find_one({"email": normalized_email})
 
     if existing_user:
-        return error_response("User already exists")
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="User already exists",
+        )
 
     hashed_password = hash_password(data.password)
 
     user_data = {
-        "name": data.name,
-        "email": data.email,
+        "name": data.name.strip(),
+        "email": normalized_email,
         "password": hashed_password,
     }
 
@@ -54,7 +62,8 @@ def signup(data: SignupRequest):
 
 @router.post("/login", response_model=StandardResponse)
 def login(data: LoginRequest):
-    user = users_collection.find_one({"email": data.email})
+    normalized_email = data.email.strip().lower()
+    user = users_collection.find_one({"email": normalized_email})
 
     if not user:
         return error_response("Invalid Email")

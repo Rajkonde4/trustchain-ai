@@ -1,4 +1,6 @@
 import hashlib
+from datetime import datetime, timezone
+from pathlib import Path
 from bson import ObjectId
 from fastapi import APIRouter, Depends, UploadFile, File
 
@@ -40,6 +42,11 @@ from app.services.tampering_detection_service import (
 
 router = APIRouter()
 reports_collection = None
+
+
+def _sanitize_filename(filename: str | None) -> str:
+    cleaned = Path(filename or "upload").name.strip()
+    return cleaned or "upload"
 
 
 @router.post("/upload")
@@ -134,6 +141,7 @@ async def upload_file(
     }
 
     document_hash = hashlib.sha256(contents).hexdigest()
+    safe_filename = _sanitize_filename(file.filename)
 
     name = extract_name(extracted_text)
     pan_number = extract_pan_number(extracted_text)
@@ -161,10 +169,11 @@ async def upload_file(
 
     report_id = str(ObjectId())
     verification_url = f"{FRONTEND_URL}/verify/{report_id}"
+    created_at = datetime.now(timezone.utc)
 
     pdf_file = generate_pdf_report(
         report_id=report_id,
-        file=file,
+        file=safe_filename,
         document_category=document_category,
         verification_status=analysis["verification_status"],
         fraud_risk=analysis["fraud_risk"],
@@ -185,7 +194,7 @@ async def upload_file(
 
     reports_collection.insert_one({
         "_id": ObjectId(report_id),
-        "filename": file.filename,
+        "filename": safe_filename,
         "document_category": document_category,
         "verification_status": analysis["verification_status"],
         "fraud_risk": analysis["fraud_risk"],
@@ -204,7 +213,9 @@ async def upload_file(
         "dob": dob,
         "invoice_number": invoice_number,
         "total_amount": total_amount,
+        "quality_issues": analysis.get("quality_issues", []),
         "fraud_reasons": analysis["reasons"],
+        "created_at": created_at,
     })
 
     return success_response(
