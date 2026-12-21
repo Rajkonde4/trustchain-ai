@@ -1,0 +1,10 @@
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+# React Router (BrowserRouter) handles routes client-side, so deep links like
+# /dashboard or /verify/:id must fall back to index.html instead of 404ing.
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
