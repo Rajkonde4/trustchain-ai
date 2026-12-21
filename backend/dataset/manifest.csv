@@ -1,0 +1,6 @@
+filename,category,expected_label
+sample_pan_clean.png,PAN Card,genuine
+sample_invoice_clean.pdf,Invoice,genuine
+sample_blurry_scan.jpg,PAN Card,low_quality
+sample_screenshot.png,Invoice,screenshot
+sample_edited_ela.jpg,PAN Card,tampered
