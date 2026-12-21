@@ -1,11 +1,12 @@
 import hashlib
 from bson import ObjectId
-from fastapi import APIRouter, UploadFile, File, Header
+from fastapi import APIRouter, Depends, UploadFile, File
 
 from app.config.settings import FRONTEND_URL
+from app.dependencies.auth import get_current_user_email
 from app.utils.response_handler import success_response, error_response
-from app.utils.auth_utils import verify_token
 from app.utils.validators import validate_file_type, validate_file_size
+from app.utils.file_signatures import detect_file_signature
 from app.services.ocr_service import (
     extract_text_from_pdf,
     extract_text_from_image,
@@ -38,77 +39,40 @@ from app.services.tampering_detection_service import (
 )
 
 router = APIRouter()
-
-# =========================
-# INJECTED COLLECTION
-# =========================
-
 reports_collection = None
 
-
-# =========================
-# UPLOAD DOCUMENT
-# =========================
 
 @router.post("/upload")
 async def upload_file(
     file: UploadFile = File(...),
-    authorization: str = Header(None),
+    user_email: str = Depends(get_current_user_email),
 ):
-    # =========================
-    # CHECK AUTH TOKEN
-    # =========================
-
-    if not authorization or not authorization.startswith("Bearer "):
-        return error_response("Unauthorized")
-
-    parts = authorization.split(" ", 1)
-    if len(parts) != 2 or not parts[1].strip():
-        return error_response("Unauthorized")
-
-    token = parts[1].strip()
-    payload = verify_token(token)
-
-    if not payload or not payload.get("email"):
-        return error_response("Invalid Token")
-
-    user_email = payload.get("email")
-
-    # =========================
-    # VALIDATE FILE TYPE
-    # =========================
-
     if not validate_file_type(file.content_type):
         return error_response("Unsupported File Type")
 
-    # =========================
-    # READ & VALIDATE FILE SIZE
-    # =========================
-
     contents = await file.read()
-
     if not contents:
         return error_response("Empty file uploaded")
 
     if not validate_file_size(len(contents)):
         return error_response("File Too Large")
 
-    # =========================
-    # OCR / TEXT EXTRACTION
-    # =========================
+    detected_mime = detect_file_signature(contents)
+    if not detected_mime:
+        return error_response("Invalid or unsupported file signature")
+
+    normalized_type = "image/jpeg" if file.content_type == "image/jpg" else file.content_type
+    if detected_mime != normalized_type:
+        return error_response("File content does not match declared type")
 
     try:
-        if file.content_type == "application/pdf":
+        if detected_mime == "application/pdf":
             extracted_text, metadata, vision_bytes = extract_text_from_pdf(contents)
         else:
             extracted_text, metadata = extract_text_from_image(contents)
             vision_bytes = contents
-    except ValueError as e:
-        return error_response(str(e))
-
-    # =========================
-    # VISION, IMAGE & TAMPERING ANALYSIS
-    # =========================
+    except ValueError:
+        return error_response("Unable to parse document content")
 
     if vision_bytes:
         blur_analysis = detect_blur(vision_bytes)
@@ -169,15 +133,7 @@ async def upload_file(
         "metadata_forensics": metadata_forensics,
     }
 
-    # =========================
-    # DOCUMENT HASH
-    # =========================
-
     document_hash = hashlib.sha256(contents).hexdigest()
-
-    # =========================
-    # FIELD EXTRACTION
-    # =========================
 
     name = extract_name(extracted_text)
     pan_number = extract_pan_number(extracted_text)
@@ -185,16 +141,7 @@ async def upload_file(
     dob = extract_dob(extracted_text)
     invoice_number = extract_invoice_number(extracted_text)
     total_amount = extract_total_amount(extracted_text)
-
-    # =========================
-    # DOCUMENT CLASSIFICATION
-    # =========================
-
     document_category = classify_document(extracted_text)
-
-    # =========================
-    # FRAUD ANALYSIS
-    # =========================
 
     analysis = analyze_document(
         extracted_text=extracted_text,
@@ -212,29 +159,16 @@ async def upload_file(
         tampering_analysis=tampering_analysis,
     )
 
-    fraud_risk = analysis["fraud_risk"]
-    verification_status = analysis["verification_status"]
-    confidence_score = analysis["confidence_score"]
-    fraud_reasons = analysis["reasons"]
-
-    # =========================
-    # CREATE REPORT ID
-    # =========================
-
     report_id = str(ObjectId())
     verification_url = f"{FRONTEND_URL}/verify/{report_id}"
-
-    # =========================
-    # GENERATE PDF REPORT
-    # =========================
 
     pdf_file = generate_pdf_report(
         report_id=report_id,
         file=file,
         document_category=document_category,
-        verification_status=verification_status,
-        fraud_risk=fraud_risk,
-        confidence_score=confidence_score,
+        verification_status=analysis["verification_status"],
+        fraud_risk=analysis["fraud_risk"],
+        confidence_score=analysis["confidence_score"],
         document_hash=document_hash,
         name=name,
         pan_number=pan_number,
@@ -244,22 +178,18 @@ async def upload_file(
         invoice_number=invoice_number,
         total_amount=total_amount,
         verification_url=verification_url,
-        fraud_reasons=fraud_reasons,
+        fraud_reasons=analysis["reasons"],
         vision_analysis=vision_analysis,
         tampering_analysis=tampering_analysis,
     )
-
-    # =========================
-    # STORE REPORT
-    # =========================
 
     reports_collection.insert_one({
         "_id": ObjectId(report_id),
         "filename": file.filename,
         "document_category": document_category,
-        "verification_status": verification_status,
-        "fraud_risk": fraud_risk,
-        "confidence_score": confidence_score,
+        "verification_status": analysis["verification_status"],
+        "fraud_risk": analysis["fraud_risk"],
+        "confidence_score": analysis["confidence_score"],
         "document_hash": document_hash,
         "pdf_report": pdf_file,
         "extracted_text": extracted_text,
@@ -274,18 +204,13 @@ async def upload_file(
         "dob": dob,
         "invoice_number": invoice_number,
         "total_amount": total_amount,
-        "fraud_reasons": fraud_reasons,
+        "fraud_reasons": analysis["reasons"],
     })
-
-    # =========================
-    # RESPONSE
-    # =========================
 
     return success_response(
         "Upload successful",
         {
             "report_id": report_id,
             "document_hash": document_hash,
-            "text_preview": extracted_text[:300],
         },
     )
