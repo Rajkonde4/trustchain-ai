@@ -33,6 +33,9 @@ from app.services.tampering_detection_service import (
     analyze_metadata_forensics,
 )
 
+PASSING_STATUSES = {"Verified", "Checks Passed"}
+FLAGGED_LABELS = {"tampered", "low_quality", "screenshot"}
+
 
 def evaluate_sample(sample_path: Path) -> dict:
     contents = sample_path.read_bytes()
@@ -92,7 +95,9 @@ def evaluate_sample(sample_path: Path) -> dict:
         "category": doc_category,
         "verification_status": analysis["verification_status"],
         "fraud_risk": analysis["fraud_risk"],
+        "risk_score": analysis.get("risk_score", 0),
         "confidence_score": analysis["confidence_score"],
+        "quality_issues": analysis.get("quality_issues", []),
         "reasons": analysis["reasons"],
     }
 
@@ -127,8 +132,11 @@ def main() -> None:
             print(f"[ERR ] {filename}: {result['error']}")
             continue
 
-        flagged = result["fraud_risk"] in {"High", "Medium"} or result["verification_status"] != "Verified"
-        expected_flagged = expected in {"tampered", "low_quality", "screenshot"}
+        flagged = (
+            result["fraud_risk"] in {"High", "Medium"}
+            or result["verification_status"] not in PASSING_STATUSES
+        )
+        expected_flagged = expected in FLAGGED_LABELS
 
         if flagged and expected_flagged:
             tp += 1
@@ -141,8 +149,8 @@ def main() -> None:
 
         print(
             f"{filename:26} expected={expected:12} "
-            f"risk={result['fraud_risk']:6} conf={result['confidence_score']} "
-            f"flagged={flagged}"
+            f"risk={result['fraud_risk']:6} status={result['verification_status']:20} "
+            f"conf={result['confidence_score']} flagged={flagged}"
         )
 
     precision = tp / (tp + fp) if (tp + fp) else 0.0
