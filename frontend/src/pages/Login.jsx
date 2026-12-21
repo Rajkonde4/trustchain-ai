@@ -34,7 +34,11 @@ export default function Login() {
       })
 
       const data = await response.json()
-      const token = data?.token || data?.access_token
+      const token =
+        data?.data?.access_token ||
+        data?.data?.token ||
+        data?.access_token ||
+        data?.token
 
       if (response.ok && token) {
         localStorage.setItem("token", token)
