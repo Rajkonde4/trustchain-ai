@@ -11,323 +11,214 @@ TrustChain AI is a full-stack intelligent document verification platform designe
 The platform combines:
 
 - OCR (Optical Character Recognition)
-- Fraud Analysis
+- Fraud Analysis & Image/Metadata Forensics
 - Document Intelligence Extraction
 - QR-Based Public Verification
-- Verification Reports
+- PDF Verification Reports
 - Dashboard Analytics
 
 to create a unified document trust workflow system.
 
----
-
-# Features
-
-## Authentication System
-
-- User Signup
-- User Login
-- JWT Authentication
-- Protected Routes
-- Persistent Login State
-- Logout Functionality
+> **Prototype Disclaimer:** TrustChain AI is an OCR- and OpenCV-assisted document-analysis and fraud-risk assessment prototype. It uses rule-based and heuristic checks (file signatures, OCR/field checks, vision heuristics, ELA, compression/metadata forensics, SHA-256 hashing, and QR verification links). It is **not** an issuer-backed verification system, a trained ML fraud detector, or proof of authenticity.
 
 ---
 
-## Intelligent Document Upload
+## Features
 
-- Drag & Drop Upload
-- PDF Support
-- Image Support
-- Upload Preview
-- Processing Animations
-- Protected Upload Workflow
+### Authentication System
+- User Signup (returns HTTP `409` on duplicate email)
+- User Login with JWT Bearer Authentication
+- Protected Routes & Ownership Checks
+- Persistent Login State & Logout Functionality
 
----
+### Intelligent Document Upload
+- Drag & Drop Upload with PDF & Image Support
+- Upload Preview & Processing Animations
+- Protected Upload Workflow with Filename Sanitization & File-Signature Checks
 
-## OCR & Extraction Engine
+### OCR & Extraction Engine
+Supported document types and fields include:
+- **Core classified types:** PAN Cards, Aadhaar Cards, Invoices (unsupported layouts such as ration cards are currently labeled `Unknown Document`)
+- **Additional target fields:** Passport Number, Nationality, Expiry Date, Email, Phone Number, Skills, IFSC Code, Account Number, Bank Name, University Name, CGPA, and Voter ID
+- **Extracted core fields:** PAN Number, Aadhaar Number (masked in generated PDFs and public verification responses), Date of Birth, Invoice Number, Total Amount (supports `INR` / currency prefixes and decimals), and Name
 
-The platform extracts and analyzes information from:
+### Fraud Detection & Forensics
+- Metadata Inspection (Photoshop / Canva / editing software traces)
+- Error Level Analysis (ELA) *(note: ELA heuristic is less reliable on PNG images)*
+- JPEG Compression & Blockiness Analysis
+- OCR Quality, Blur, Brightness, Edge Density & Text-Region Heuristics
+- Missing Field Detection & Card-Contour Checks (skipped for rendered PDF pages)
+- Confidence Scoring & Risk Classification (`Low` / `Medium` / `High`)
 
-- PAN Cards
-- Aadhaar Cards
-- Passports
-- Invoices
-- Resumes
-- Bank Statements
-- Academic Certificates
-- Driving Licenses
-- Voter IDs
+### Dashboard Analytics
+- User-scoped Upload History & Reports Management (backed by MongoDB `trustchain_ai.verification_reports`)
+- Fraud Risk Distribution & Pass Rate Trends
+- Verification Status Overview
 
-### Extracted Fields
-
-- PAN Number
-- Aadhaar Number
-- Passport Number
-- Nationality
-- Expiry Date
-- Invoice Number
-- Total Amount
-- Email
-- Phone Number
-- Skills
-- IFSC Code
-- Account Number
-- Bank Name
-- University Name
-- CGPA
-- Voter ID
+### PDF Verification Reports & QR Public Verification
+- ReportLab-generated PDFs with Fraud Risk, Confidence Score, Extracted Intelligence (sensitive IDs masked), Vision/Forensics table, SHA-256 Document Hash, and Verification Status
+- Embedded QR code pointing to `/verify/{report_id}` for redacted public verification status lookup
 
 ---
 
-# Fraud Detection System
+## Tech Stack
 
-Current fraud analysis includes:
-
-- Metadata Inspection
-- Photoshop/Canva Detection
-- OCR Quality Analysis
-- Missing Field Detection
-- Structural Heuristics
-- Confidence Scoring
+- **Frontend:** React, Vite v8, React Router DOM, Tailwind CSS, Recharts
+- **Backend:** FastAPI, Python 3.12, PyTesseract, OpenCV, pdf2image, Pillow, ReportLab, qrcode
+- **Database:** MongoDB (`trustchain_ai` database with `users` and `verification_reports` collections)
 
 ---
 
-# Dashboard Analytics
-
-The dashboard includes:
-
-- Upload History
-- Fraud Detection Trends
-- Verification Statistics
-- Reports Management
-- Analytics Overview
-
----
-
-# PDF Verification Reports
-
-Generated reports include:
-
-- Fraud Risk
-- Confidence Score
-- Extracted Intelligence
-- QR Verification Code
-- Verification Status
-- Document Hash
-
----
-
-# QR Public Verification
-
-Each generated report contains a QR code.
-
-Users can:
-- Scan the QR
-- Open public verification page
-- Validate document verification status
-
----
-
-# Tech Stack
-
-## Frontend
-
-- React
-- React Router DOM
-- Tailwind CSS
-- Recharts
-
-## Backend
-
-- FastAPI
-- Python
-- PyTesseract
-- pdf2image
-- Pillow
-- ReportLab
-- qrcode
-
-## Database
-
-- MongoDB
-
----
-
-# System Architecture
+## System Architecture
 
 ```text
 Upload Document
         ↓
-OCR Extraction
+OCR / PDF Text Extraction
         ↓
 Document Classification
         ↓
 Field Extraction
         ↓
-Fraud Analysis
+Vision, ELA & Metadata Forensics
         ↓
-Confidence Scoring
+Fraud Analysis & Confidence Scoring
         ↓
-PDF Report Generation
+PDF Report Generation & QR Code
         ↓
-QR Verification
+Public Redacted Verification (/verify/{report_id})
 ```
 
 ---
 
-# Project Structure
+## Project Structure
 
-```bash
+```text
 trustchain-ai/
-│
 ├── frontend/
 │   ├── src/
 │   ├── components/
 │   ├── pages/
 │   └── context/
-│
 ├── backend/
 │   ├── main.py
+│   ├── app/
+│   ├── dataset/
 │   ├── reports/
 │   ├── qr_codes/
+│   ├── scripts/
+│   ├── tests/
 │   └── requirements.txt
-│
 └── README.md
 ```
 
 ---
 
-# Installation
+## Installation & Setup
 
-## Clone Repository
-
+### Clone Repository
 ```bash
-git clone <your-repo-url>
+git clone https://github.com/Rajkonde4/trustchain-ai.git
 cd trustchain-ai
 ```
 
----
-
-## Frontend Setup
-
+### Frontend Setup
 ```bash
 cd frontend
 npm install
 npm run dev
 ```
+Frontend runs on `http://localhost:5173`.
 
-Frontend runs on:
-
-```text
-http://localhost:5173
+For a production build:
+```bash
+npm run build
 ```
+*(On Windows PowerShell, use `npm.cmd run build` if script execution policy blocks `npm.ps1`.)*
 
----
-
-## Backend Setup
-
+### Backend Setup
 ```bash
 cd backend
 python -m venv venv
-venv\Scripts\activate
+# Windows
+.\venv\Scripts\activate
+# macOS/Linux
+source venv/bin/activate
 pip install -r requirements.txt
 ```
 
----
+**System dependency:** Ensure **Tesseract OCR** is installed and available on your system `PATH` (no hardcoded Windows path is used).
 
-## Run Backend
-
+### Run Backend
 ```bash
-uvicorn main:app --reload
+uvicorn main:app --reload --host 127.0.0.1 --port 8000
 ```
-
-Backend runs on:
-
-```text
-http://127.0.0.1:8000
-```
+Backend runs on `http://127.0.0.1:8000`.
 
 ---
 
-# Environment Variables
+## Environment Variables
 
-Create a `.env` file inside backend:
-
+### Backend (`backend/.env`)
 ```env
 MONGO_URI=your_mongodb_uri
 JWT_SECRET=your_secret_key
+CORS_ORIGINS=http://localhost:5173
+REPORTS_DIR=./reports
+```
+
+### Frontend (`frontend/.env`)
+```env
+VITE_API_URL=http://127.0.0.1:8000
+VITE_FRONTEND_URL=http://localhost:5173
 ```
 
 ---
 
-# Current Capabilities
+## API Routes
 
-- OCR Extraction
-- Multi-Document Support
-- Fraud Heuristics
-- Dashboard Analytics
-- PDF Reports
-- QR Verification
-- Authentication System
-- Upload Workflow
-- Intelligent Extraction
+Routes are mounted directly at root (no `/api` prefix):
 
----
-
-# Future Roadmap
-
-- ML-Based Fraud Detection
-- OpenCV Tampering Detection
-- Layout Verification AI
-- Blockchain Verification
-- Cloud Storage
-- Deployment
-- Computer Vision Analysis
-- Signature Verification
-- Face Matching
+- `GET /` — Health check
+- `POST /signup` — Create user account (`409` on duplicate email)
+- `POST /login` — Authenticate and receive JWT bearer token
+- `POST /upload` — Upload document for analysis and report generation *(auth required)*
+- `GET /reports` — List authenticated user's reports *(auth required)*
+- `GET /report/{report_id}` — Fetch single report *(auth + ownership required)*
+- `GET /download-report/{report_id}` — Download generated PDF *(auth + ownership required)*
+- `GET /verify/{report_id}` — Public QR verification endpoint *(redacted metadata only)*
 
 ---
 
-# Current Limitations
+## Verification & Evaluation Commands
 
-This project is currently:
+- **Backend tests:** `cd backend && .\venv\Scripts\python.exe -m pytest -v`
+- **Dataset evaluation:** `cd backend && .\venv\Scripts\python.exe .\scripts\evaluate_dataset.py`
+- **Frontend production build:** `cd frontend && npm.cmd run build`
 
-- AI-assisted verification workflow platform
-- Not a government-grade forensic authenticity engine
+Current baseline: **19/19 pytest tests passing**. The 5-sample synthetic dataset (`backend/dataset/`) is intentionally minimal (`P=0.60, R=1.00, F1=0.75` on current stub fixtures) and should be expanded with diverse real-world genuine, tampered, and low-quality documents before calibrating thresholds for production use.
+
+---
+
+## Current Limitations & Roadmap
+
+### Current Limitations
+- AI-assisted verification workflow prototype (not a government-grade forensic authenticity engine)
 - Not connected to official issuer databases
+- Production hardening (HTTPS, rate limiting, external object storage for PDFs, MongoDB indexes/retention/audit logs) is not yet enabled
+
+### Future Roadmap
+- Expanded labeled evaluation dataset & ML-based fraud detection
+- Layout Verification AI & additional document classifiers (e.g., ration cards)
+- Signature verification & face matching
+- Cloud object storage, rate limiting & production deployment
 
 ---
 
-# Author
+## Author
 
-Developed by Raj
+Developed by Raj Konde
 
----
-
-# License
+## License
 
 This project is for educational and research purposes.
-
-
-## Prototype Scope & Limitations
-TrustChain AI is an OCR- and OpenCV-assisted document-analysis and fraud-risk assessment prototype. It uses rule-based and heuristic checks (file signatures, OCR/field checks, vision heuristics, ELA, compression/metadata forensics, SHA-256 hashing, and QR verification links). It is **not** an issuer-backed verification system, a trained ML fraud detector, or proof of authenticity[cite: 4, 23].
-
-## Verification Commands
-- **Backend tests:** `cd backend && .\venv\Scripts\python.exe -m pytest -v`
-- **Frontend build:** `cd frontend && npm.cmd run build`
-
-## Environment Variables
-- **Frontend:** `VITE_API_URL`, `VITE_FRONTEND_URL`
-- **Backend:** JWT signing secret/expiry settings, MongoDB connection string, CORS allowed origins, and report storage path[cite: 4, 23]
-
-## Prototype Scope & Limitations
-TrustChain AI is an OCR- and OpenCV-assisted document-analysis and fraud-risk assessment prototype. It uses rule-based and heuristic checks (file signatures, OCR/field checks, vision heuristics, ELA, compression/metadata forensics, SHA-256 hashing, and QR verification links). It is **not** an issuer-backed verification system, a trained ML fraud detector, or proof of authenticity.
-
-## Verification Commands
-- **Backend tests:** `cd backend && .\venv\Scripts\python.exe -m pytest -v`
-- **Frontend build:** `cd frontend && npm.cmd run build`
-
-## Environment Variables
-- **Frontend:** `VITE_API_URL`, `VITE_FRONTEND_URL`
-- **Backend:** JWT signing secret/expiry settings, MongoDB connection string, CORS allowed origins, and report storage path
