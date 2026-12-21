@@ -308,3 +308,15 @@ Developed by Raj
 # License
 
 This project is for educational and research purposes.
+
+
+## Prototype Scope & Limitations
+TrustChain AI is an OCR- and OpenCV-assisted document-analysis and fraud-risk assessment prototype. It uses rule-based and heuristic checks (file signatures, OCR/field checks, vision heuristics, ELA, compression/metadata forensics, SHA-256 hashing, and QR verification links). It is **not** an issuer-backed verification system, a trained ML fraud detector, or proof of authenticity[cite: 4, 23].
+
+## Verification Commands
+- **Backend tests:** `cd backend && .\venv\Scripts\python.exe -m pytest -v`
+- **Frontend build:** `cd frontend && npm.cmd run build`
+
+## Environment Variables
+- **Frontend:** `VITE_API_URL`, `VITE_FRONTEND_URL`
+- **Backend:** JWT signing secret/expiry settings, MongoDB connection string, CORS allowed origins, and report storage path[cite: 4, 23]
