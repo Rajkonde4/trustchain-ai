@@ -1,120 +1,152 @@
 import re
+from typing import Any
 
 
-# =========================
-# HELPER: FIELD PRESENCE
-# =========================
-
-def _is_missing(value):
-    return not value or value in ("Not Found", "Not Extracted", "Unknown")
-
-
-def _dedupe_preserve_order(items):
+def _dedupe_preserve_order(items: list[Any]) -> list[Any]:
     seen = set()
     result = []
     for item in items:
-        if item and item not in seen:
-            seen.add(item)
-            result.append(item)
+        key = str(item).strip()
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        result.append(item)
     return result
 
 
-# =========================
-# FRAUD ANALYSIS ENGINE
-# =========================
+def _is_missing(value: Any) -> bool:
+    if value is None:
+        return True
+    text = str(value).strip()
+    return text == "" or text.lower() in {"n/a", "na", "none", "null", "not found"}
+
+
+def _normalize_pan(pan: str | None) -> str:
+    if not pan:
+        return ""
+    return re.sub(r"[\s-]", "", str(pan)).upper()
+
+
+def _normalize_aadhaar(aadhaar: str | None) -> str:
+    if not aadhaar:
+        return ""
+    digits = re.sub(r"\D", "", str(aadhaar))
+    if len(digits) == 12:
+        return f"{digits[0:4]} {digits[4:8]} {digits[8:12]}"
+    return str(aadhaar).strip()
+
+
+def _has_placeholder_name(name: str | None) -> bool:
+    if _is_missing(name):
+        return False
+    return bool(re.search(r"\b(?:TEST|SAMPLE|DUMMY|DEMO|EXAMPLE)\b", str(name), re.IGNORECASE))
+
 
 def analyze_document(
-    extracted_text,
-    metadata,
-    document_category,
-    pan_number,
-    aadhaar_number,
-    name,
-    dob,
-    invoice_number,
-    total_amount,
-    blur_score,
-    quality_status,
-    vision_analysis,
-    tampering_analysis=None,
-):
+    extracted_text: str | None,
+    metadata: dict[str, Any] | None,
+    document_category: str | None,
+    pan_number: str | None = None,
+    aadhaar_number: str | None = None,
+    name: str | None = None,
+    dob: str | None = None,
+    invoice_number: str | None = None,
+    total_amount: Any = None,
+    blur_score: float | None = None,
+    vision_analysis: dict[str, Any] | None = None,
+    tampering_analysis: dict[str, Any] | None = None,
+    quality_status: str | None = None,
+    source_type: str | None = None,
+) -> dict[str, Any]:
     risk_score = 0
-    quality_issues = []
-    reasons = []
+    quality_issues: list[str] = []
+    reasons: list[str] = []
 
     text = (extracted_text or "").strip()
     text_length = len(text)
-    word_count = len(text.split()) if text else 0
+    words = text.split()
+    word_count = len(words)
 
+    metadata = metadata or {}
     vision_analysis = vision_analysis or {}
-    blur_info = vision_analysis.get("blur_analysis", {})
-    contour_info = vision_analysis.get("contour_analysis", {})
-    screenshot_info = vision_analysis.get("screenshot_analysis", {})
-    brightness_info = vision_analysis.get("brightness_analysis", {})
-    edge_info = vision_analysis.get("edge_analysis", {})
-    text_region_info = vision_analysis.get("text_region_analysis", {})
-    crop_info = vision_analysis.get("crop_analysis", {})
-    compression_info = vision_analysis.get("compression_analysis", {})
-
     tampering_analysis = tampering_analysis or {}
-    ela_info = tampering_analysis.get("ela_analysis", {})
-    meta_forensics = tampering_analysis.get("metadata_forensics", {})
 
-    # =========================
-    # 1. IMAGE & OCR QUALITY (SEPARATED FROM FRAUD)
-    # =========================
+    is_text_pdf = source_type == "text_pdf"
 
-    if blur_info.get("is_blurry") or quality_status in ("Very Blurry", "Blurry"):
-        quality_issues.append(
-            blur_info.get("reason", "Image appears blurry")
+    blur_info = vision_analysis.get("blur_analysis", {}) or {}
+    contour_info = vision_analysis.get("contour_analysis", {}) or {}
+    screenshot_info = vision_analysis.get("screenshot_analysis", {}) or {}
+    brightness_info = vision_analysis.get("brightness_analysis", {}) or {}
+    edge_info = vision_analysis.get("edge_analysis", {}) or {}
+    text_region_info = vision_analysis.get("text_region_analysis", {}) or {}
+    crop_info = vision_analysis.get("crop_analysis", {}) or {}
+    compression_info = vision_analysis.get("compression_analysis", {}) or {}
+
+    ela_info = tampering_analysis.get("ela_analysis", {}) or {}
+    meta_forensics = tampering_analysis.get("metadata_forensics", {}) or {}
+
+    # 1. CAPTURE QUALITY & GEOMETRY NOTES (never add fraud risk points)
+    if not is_text_pdf:
+        blur_flagged = bool(
+            blur_info.get("is_blurry")
+            or quality_status in ("Very Blurry", "Blurry")
+            or (blur_score is not None and blur_score < 80)
         )
+        if blur_flagged:
+            quality_issues.append(blur_info.get("reason", "Image appears blurry"))
 
-    if brightness_info.get("is_dark"):
-        quality_issues.append(
-            brightness_info.get("reason", "Image brightness too low")
-        )
+        if brightness_info.get("is_dark"):
+            quality_issues.append(brightness_info.get("reason", "Image brightness too low"))
 
-    if compression_info.get("heavy_compression_detected"):
-        quality_issues.append(
-            compression_info.get("reason", "Heavy JPEG compression artifacts detected")
-        )
+        if compression_info.get("heavy_compression_detected"):
+            quality_issues.append(
+                compression_info.get("reason", "Heavy JPEG compression artifacts detected")
+            )
 
-    if text_length < 50:
-        quality_issues.append("Very low OCR text extracted")
-    elif word_count < 10:
-        quality_issues.append("Low readable content detected")
-    elif word_count > 0 and (text_length / word_count) < 3:
-        quality_issues.append("Poor OCR readability detected")
+        if text_length < 50:
+            quality_issues.append("Very low OCR text extracted")
+        elif word_count < 10:
+            quality_issues.append("Low readable content detected")
+        elif word_count > 0 and (text_length / word_count) < 3:
+            quality_issues.append("Poor OCR readability detected")
 
-    if edge_info.get("low_edges"):
-        quality_issues.append(
-            edge_info.get("reason", "Very low document edge density")
-        )
+        if edge_info.get("low_edges"):
+            quality_issues.append(edge_info.get("reason", "Very low document edge density"))
 
-    if not text_region_info.get("text_regions_detected", True):
-        quality_issues.append(
-            text_region_info.get("reason", "Very few text regions detected")
-        )
+        if not text_region_info.get("text_regions_detected", True):
+            quality_issues.append(
+                text_region_info.get("reason", "Very few text regions detected")
+            )
+
+        if not contour_info.get("document_detected", True):
+            quality_issues.append(
+                contour_info.get("reason", "Capture note: no document boundary detected")
+            )
+
+        if screenshot_info.get("is_screenshot"):
+            quality_issues.append(
+                screenshot_info.get("reason", "Capture note: screenshot aspect ratio detected")
+            )
+
+        if crop_info.get("suspicious_crop"):
+            quality_issues.append(
+                crop_info.get("reason", "Capture note: cropped frame dimensions detected")
+            )
 
     quality_issues = _dedupe_preserve_order(quality_issues)
 
-    # =========================
     # 2. DOCUMENT CLASSIFICATION
-    # =========================
-
-    is_unknown = document_category == "Unknown Document"
+    category = (document_category or "").strip()
+    is_unknown = category in ("", "Unknown Document", "Unknown")
     if is_unknown:
         risk_score += 30
         reasons.append("Document type could not be identified")
 
-    # =========================
     # 3. CATEGORY-SPECIFIC FIELD & FORMAT CHECKS
-    # =========================
+    normalized_pan = _normalize_pan(pan_number)
+    normalized_aadhaar = _normalize_aadhaar(aadhaar_number)
 
-    normalized_pan = (pan_number or "").strip().upper()
-    normalized_aadhaar = re.sub(r"\s+", " ", (aadhaar_number or "").strip())
-
-    if document_category == "PAN Card":
+    if category == "PAN Card":
         if _is_missing(normalized_pan):
             risk_score += 25
             reasons.append("PAN number missing")
@@ -130,7 +162,7 @@ def analyze_document(
             risk_score += 10
             reasons.append("Date of birth could not be extracted")
 
-    elif document_category == "Aadhaar Card":
+    elif category == "Aadhaar Card":
         if _is_missing(normalized_aadhaar):
             risk_score += 25
             reasons.append("Aadhaar number missing")
@@ -142,7 +174,7 @@ def analyze_document(
             risk_score += 10
             reasons.append("Name could not be extracted")
 
-    elif document_category == "Invoice":
+    elif category == "Invoice":
         if _is_missing(invoice_number):
             risk_score += 15
             reasons.append("Invoice number missing")
@@ -151,79 +183,48 @@ def analyze_document(
             risk_score += 15
             reasons.append("Total amount missing")
 
-    # =========================
-    # 4. TAMPERING, METADATA & SUSPICIOUS CONTENT SIGNALS
-    # =========================
-
-    if meta_forensics.get("has_editing_software"):
+    # 4. METADATA & PLACEHOLDER CHECKS
+    if meta_forensics.get("suspicious_metadata"):
         risk_score += 25
         reasons.append(
             meta_forensics.get("reason", "Editing software metadata detected")
         )
     elif not meta_forensics:
-        suspicious_tools = ["photoshop", "canva", "illustrator"]
-        metadata_string = str(metadata or "").lower()
-        for tool in suspicious_tools:
-            if tool in metadata_string:
-                risk_score += 25
-                reasons.append(f"Editing software metadata detected: {tool}")
+        tools = meta_forensics.get("tools_detected") or []
+        for tool in tools:
+            risk_score += 25
+            reasons.append(f"Editing software metadata detected: {tool}")
 
-    if ela_info.get("suspicious_ela"):
-        risk_score += 15
-        reasons.append(
-            ela_info.get("reason", "Localized ELA error-level anomalies detected")
+    if not is_text_pdf and ela_info.get("suspicious_ela"):
+        quality_issues.append(
+            ela_info.get("reason", "Capture note: ELA anomaly flagged on image")
         )
+        quality_issues = _dedupe_preserve_order(quality_issues)
 
-    if not _is_missing(name):
-        suspicious_names = ["TEST", "SAMPLE", "DEMO", "UNKNOWN"]
-        for suspicious in suspicious_names:
-            if suspicious in name.upper():
-                risk_score += 20
-                reasons.append("Suspicious placeholder name detected")
-                break
+    if _has_placeholder_name(name):
+        risk_score += 20
+        reasons.append("Placeholder or sample name detected")
 
-    # =========================
-    # 5. VISUAL / LAYOUT HEURISTICS
-    # =========================
-
-    if not contour_info.get("document_detected", True):
-        risk_score += 15
-        reasons.append(
-            contour_info.get("reason", "No document boundary detected")
-        )
-
-    if screenshot_info.get("is_screenshot"):
-        risk_score += 15
-        reasons.append(
-            screenshot_info.get("reason", "Possible mobile screenshot detected")
-        )
-
-    if crop_info.get("suspicious_crop"):
-        risk_score += 10
-        reasons.append(
-            crop_info.get("reason", "Suspicious crop dimensions detected")
-        )
-
+    # 5. FINAL STATUS & RISK CLASSIFICATION
     reasons = _dedupe_preserve_order(reasons)
     all_reasons = _dedupe_preserve_order(reasons + quality_issues)
 
-    # =========================
-    # 6. FINAL STATUS & RISK CLASSIFICATION
-    # =========================
-
     severe_quality_failure = (
-        len(quality_issues) >= 3 and risk_score < 40 and not is_unknown
+        not is_text_pdf
+        and len(quality_issues) >= 3
+        and risk_score < 40
+        and not is_unknown
     )
 
     if is_unknown and (text_length < 50 or risk_score >= 45):
         fraud_risk = "High"
         verification_status = "Unrecognized Document"
-    elif risk_score >= 60:
-        fraud_risk = "High"
-        verification_status = "High Risk"
     elif severe_quality_failure:
         fraud_risk = "Medium"
         verification_status = "Insufficient Quality"
+    elif risk_score >= 45:
+        fraud_risk = "High"
+        verification_status = "High Risk"
     elif risk_score >= 25 or len(quality_issues) >= 1:
         fraud_risk = "Medium"
         verification_status = "Needs Review"
@@ -237,12 +238,13 @@ def analyze_document(
         )
 
     quality_penalty = min(len(quality_issues) * 3, 15)
-    confidence_score = max(100 - risk_score - quality_penalty, 5)
+    heuristic_score = max(100 - risk_score - quality_penalty, 5)
 
     return {
         "fraud_risk": fraud_risk,
         "verification_status": verification_status,
-        "confidence_score": confidence_score,
+        "confidence_score": heuristic_score,
+        "heuristic_score": heuristic_score,
         "risk_score": risk_score,
         "quality_issues": quality_issues,
         "reasons": all_reasons,

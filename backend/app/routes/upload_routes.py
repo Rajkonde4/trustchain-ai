@@ -1,4 +1,5 @@
 import hashlib
+import secrets
 from datetime import datetime, timezone
 from pathlib import Path
 from bson import ObjectId
@@ -151,6 +152,11 @@ async def upload_file(
     total_amount = extract_total_amount(extracted_text)
     document_category = classify_document(extracted_text)
 
+    is_text_pdf = (
+        detected_mime == "application/pdf"
+        and bool((extracted_text or "").strip())
+    )
+
     analysis = analyze_document(
         extracted_text=extracted_text,
         metadata=metadata,
@@ -161,14 +167,15 @@ async def upload_file(
         dob=dob,
         invoice_number=invoice_number,
         total_amount=total_amount,
-        blur_score=blur_score,
-        quality_status=quality_status,
         vision_analysis=vision_analysis,
         tampering_analysis=tampering_analysis,
+        quality_status=quality_status,
+        source_type="text_pdf" if is_text_pdf else "image_or_scan",
     )
 
     report_id = str(ObjectId())
-    verification_url = f"{FRONTEND_URL}/verify/{report_id}"
+    verification_token = secrets.token_urlsafe(24)
+    verification_url = f"{FRONTEND_URL}/verify/{verification_token}"
     created_at = datetime.now(timezone.utc)
 
     pdf_file = generate_pdf_report(
@@ -200,6 +207,7 @@ async def upload_file(
         "fraud_risk": analysis["fraud_risk"],
         "confidence_score": analysis["confidence_score"],
         "document_hash": document_hash,
+        "verification_token": verification_token,
         "pdf_report": pdf_file,
         "extracted_text": extracted_text,
         "metadata": metadata,
@@ -222,6 +230,7 @@ async def upload_file(
         "Upload successful",
         {
             "report_id": report_id,
+            "verification_token": verification_token,
             "document_hash": document_hash,
         },
     )
