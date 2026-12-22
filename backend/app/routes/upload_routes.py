@@ -1,51 +1,57 @@
+import asyncio
 import hashlib
+import io
 import secrets
 from datetime import datetime, timezone
-from pathlib import Path
-from bson import ObjectId
-from fastapi import APIRouter, Depends, UploadFile, File
+from pathlib import PurePosixPath, PureWindowsPath
 
-from app.config.settings import FRONTEND_URL
-from app.dependencies.auth import get_current_user_email
-from app.utils.response_handler import success_response, error_response
-from app.utils.validators import validate_file_type, validate_file_size
-from app.utils.file_signatures import detect_file_signature
-from app.services.ocr_service import (
-    extract_text_from_pdf,
-    extract_text_from_image,
+from bson import ObjectId
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from PIL import Image, UnidentifiedImageError
+
+from app.config.settings import (
+    FRONTEND_URL,
+    MAX_FILE_SIZE,
+    MAX_IMAGE_PIXELS,
+    MAX_PDF_PAGES,
 )
-from app.services.pdf_service import generate_pdf_report
+from app.dependencies.auth import get_current_user_email
+from app.services.document_classifier_service import classify_document
 from app.services.field_extraction_service import (
-    extract_name,
-    extract_pan_number,
     extract_aadhaar_number,
     extract_dob,
     extract_invoice_number,
+    extract_name,
+    extract_pan_number,
     extract_total_amount,
 )
-from app.services.document_classifier_service import classify_document
 from app.services.fraud_detection_service import analyze_document
 from app.services.image_analysis_service import analyze_image_quality
-from app.services.vision_analysis_service import (
-    detect_blur,
-    detect_document_contour,
-    detect_screenshot,
-    analyze_brightness,
-    analyze_edge_density,
-    detect_text_regions,
-    detect_suspicious_crop,
-    analyze_compression_artifacts,
+from app.services.ocr_service import (
+    extract_text_from_image,
+    extract_text_from_pdf,
 )
+from app.services.pdf_service import generate_pdf_report
 from app.services.tampering_detection_service import (
     analyze_ela,
     analyze_metadata_forensics,
 )
+from app.services.vision_analysis_service import (
+    analyze_brightness,
+    analyze_compression_artifacts,
+    analyze_edge_density,
+    detect_blur,
+    detect_document_contour,
+    detect_screenshot,
+    detect_suspicious_crop,
+    detect_text_regions,
+)
+from app.utils.file_signatures import detect_file_signature
+from app.utils.response_handler import error_response, success_response
+from app.utils.validators import validate_file_size, validate_file_type
 
 router = APIRouter()
 reports_collection = None
-
-
-from pathlib import PurePosixPath, PureWindowsPath
 
 
 def _sanitize_filename(filename: str | None) -> str:
@@ -58,6 +64,62 @@ def _sanitize_filename(filename: str | None) -> str:
     return cleaned or "upload"
 
 
+async def _read_upload_with_cap(file: UploadFile, max_bytes: int) -> bytes:
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = await file.read(1024 * 1024)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            raise HTTPException(status_code=413, detail="File Too Large")
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def _validate_image_budget(data: bytes) -> None:
+    prev_limit = Image.MAX_IMAGE_PIXELS
+    Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
+    try:
+        with Image.open(io.BytesIO(data)) as img:
+            width, height = img.size
+            if width * height > MAX_IMAGE_PIXELS:
+                raise ValueError("Image exceeds maximum allowed pixel budget")
+            img.verify()
+    except (UnidentifiedImageError, Image.DecompressionBombError, ValueError) as exc:
+        raise ValueError("Invalid or oversized image") from exc
+    finally:
+        Image.MAX_IMAGE_PIXELS = prev_limit
+
+
+def _validate_pdf_page_count(data: bytes) -> None:
+    try:
+        import fitz
+
+        with fitz.open(stream=data, filetype="pdf") as doc:
+            if doc.page_count > MAX_PDF_PAGES:
+                raise ValueError("PDF exceeds maximum page count")
+    except ImportError:
+        return
+
+
+def _run_vision_suite(payload: bytes) -> dict:
+    image_analysis = analyze_image_quality(payload)
+    return {
+        "blur": detect_blur(payload),
+        "contour": detect_document_contour(payload),
+        "screenshot": detect_screenshot(payload),
+        "brightness": analyze_brightness(payload),
+        "edge": analyze_edge_density(payload),
+        "text_regions": detect_text_regions(payload),
+        "crop": detect_suspicious_crop(payload),
+        "compression": analyze_compression_artifacts(payload),
+        "ela": analyze_ela(payload),
+        "image_quality": image_analysis,
+    }
+
+
 @router.post("/upload")
 async def upload_file(
     file: UploadFile = File(...),
@@ -66,7 +128,7 @@ async def upload_file(
     if not validate_file_type(file.content_type):
         return error_response("Unsupported File Type")
 
-    contents = await file.read()
+    contents = await _read_upload_with_cap(file, MAX_FILE_SIZE)
     if not contents:
         return error_response("Empty file uploaded")
 
@@ -83,25 +145,31 @@ async def upload_file(
 
     try:
         if detected_mime == "application/pdf":
-            extracted_text, metadata, vision_bytes = extract_text_from_pdf(contents)
+            await asyncio.to_thread(_validate_pdf_page_count, contents)
+            extracted_text, metadata, vision_bytes = await asyncio.to_thread(
+                extract_text_from_pdf, contents
+            )
         else:
-            extracted_text, metadata = extract_text_from_image(contents)
+            await asyncio.to_thread(_validate_image_budget, contents)
+            extracted_text, metadata = await asyncio.to_thread(
+                extract_text_from_image, contents
+            )
             vision_bytes = contents
     except ValueError:
         return error_response("Unable to parse document content")
 
     if vision_bytes:
-        blur_analysis = detect_blur(vision_bytes)
-        contour_analysis = detect_document_contour(vision_bytes)
-        screenshot_analysis = detect_screenshot(vision_bytes)
-        brightness_analysis = analyze_brightness(vision_bytes)
-        edge_analysis = analyze_edge_density(vision_bytes)
-        text_region_analysis = detect_text_regions(vision_bytes)
-        crop_analysis = detect_suspicious_crop(vision_bytes)
-        compression_analysis = analyze_compression_artifacts(vision_bytes)
-        ela_analysis = analyze_ela(vision_bytes)
-
-        image_analysis = analyze_image_quality(vision_bytes)
+        suite = await asyncio.to_thread(_run_vision_suite, vision_bytes)
+        blur_analysis = suite["blur"]
+        contour_analysis = suite["contour"]
+        screenshot_analysis = suite["screenshot"]
+        brightness_analysis = suite["brightness"]
+        edge_analysis = suite["edge"]
+        text_region_analysis = suite["text_regions"]
+        crop_analysis = suite["crop"]
+        compression_analysis = suite["compression"]
+        ela_analysis = suite["ela"]
+        image_analysis = suite["image_quality"]
         blur_score = image_analysis["blur_score"]
         quality_status = image_analysis["quality_status"]
     else:
@@ -186,7 +254,8 @@ async def upload_file(
     verification_url = f"{FRONTEND_URL}/verify/{verification_token}"
     created_at = datetime.now(timezone.utc)
 
-    pdf_file = generate_pdf_report(
+    pdf_file = await asyncio.to_thread(
+        generate_pdf_report,
         report_id=report_id,
         file=safe_filename,
         document_category=document_category,
