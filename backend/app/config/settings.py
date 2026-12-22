@@ -11,6 +11,8 @@ CORS_ORIGINS = os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1
 REPORTS_DIR = os.getenv("REPORTS_DIR", "reports")
 
 MAX_FILE_SIZE = 10 * 1024 * 1024
+MAX_PDF_PAGES = int(os.getenv("MAX_PDF_PAGES", "10"))
+MAX_IMAGE_PIXELS = int(os.getenv("MAX_IMAGE_PIXELS", "25000000"))
 ALLOWED_FILE_TYPES = [
     "application/pdf",
     "image/png",
