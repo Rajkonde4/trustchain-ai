@@ -45,8 +45,16 @@ router = APIRouter()
 reports_collection = None
 
 
+from pathlib import PurePosixPath, PureWindowsPath
+
+
 def _sanitize_filename(filename: str | None) -> str:
-    cleaned = Path(filename or "upload").name.strip()
+    raw = (filename or "upload").strip()
+    win_name = PureWindowsPath(raw).name
+    posix_name = PurePosixPath(win_name).name
+    cleaned = posix_name.strip().lstrip(".")
+    # Preserve normal filenames like "pan_scan.png" while stripping traversal prefixes
+    cleaned = PurePosixPath(win_name).name.strip()
     return cleaned or "upload"
 
 
