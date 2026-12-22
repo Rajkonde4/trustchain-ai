@@ -42,17 +42,28 @@ export default function Dashboard() {
         Authorization: `Bearer ${token}`
       }
     })
-      .then((res) => res.json())
-      .then((data) => {
+      .then(async (res) => {
+        if (res.status === 401) {
+          localStorage.removeItem("token")
+          localStorage.removeItem("access_token")
+          navigate("/login")
+          return null
+        }
+        const data = await res.json()
         if (
           data?.message === "Unauthorized" ||
-          data?.message === "Invalid Token"
+          data?.message === "Invalid Token" ||
+          data?.detail === "Invalid or expired token"
         ) {
-          localStorage.clear()
+          localStorage.removeItem("token")
+          localStorage.removeItem("access_token")
           navigate("/login")
-          return
+          return null
         }
-
+        return data
+      })
+      .then((data) => {
+        if (!data) return
         setReports(Array.isArray(data) ? data : [])
         setLoading(false)
       })
@@ -66,21 +77,57 @@ export default function Dashboard() {
   // HELPERS
   // =========================
 
-  const handleDownloadReport = (reportId) => {
+  const getReportId = (report) => report?._id || report?.id
+
+  const handleDownloadReport = async (reportId) => {
     const token =
       localStorage.getItem("token") || localStorage.getItem("access_token") || ""
-    window.open(
-      `${API_URL}/download-report/${reportId}?token=${encodeURIComponent(token)}`,
-      "_blank"
-    )
+    if (!token) {
+      navigate("/login")
+      return
+    }
+
+    try {
+      const res = await fetch(`${API_URL}/download-report/${reportId}`, {
+        headers: {
+          Authorization: `Bearer ${token}`
+        }
+      })
+
+      if (res.status === 401) {
+        localStorage.removeItem("token")
+        localStorage.removeItem("access_token")
+        navigate("/login")
+        return
+      }
+
+      if (!res.ok) {
+        setError("Unable to download PDF report.")
+        return
+      }
+
+      const blob = await res.blob()
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement("a")
+      link.href = url
+      link.download = `report_${reportId}.pdf`
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch {
+      setError("Unable to download PDF report.")
+    }
   }
 
-  const handleVerifyReport = (reportId) => {
-    window.open(`${FRONTEND_URL}/verify/${reportId}`, "_blank")
+  const handleVerifyReport = (report) => {
+    const target = report?.verification_token || getReportId(report)
+    window.open(`${FRONTEND_URL}/verify/${target}`, "_blank")
   }
 
   const handleLogout = () => {
-    localStorage.clear()
+    localStorage.removeItem("token")
+    localStorage.removeItem("access_token")
     navigate("/")
   }
 
@@ -266,12 +313,9 @@ export default function Dashboard() {
             </div>
           </div>
 
-          {/* ========================= */}
           {/* OVERVIEW */}
-          {/* ========================= */}
           {activeSection === "overview" && (
             <div className="mt-8 space-y-8">
-              {/* KPI CARDS */}
               <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
                 <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm">
                   <p className="text-sm font-medium text-slate-500">Total Uploads</p>
@@ -298,7 +342,6 @@ export default function Dashboard() {
                 </div>
               </div>
 
-              {/* CHART + RECENT ACTIVITY */}
               <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
                 <div className="xl:col-span-2 bg-white rounded-2xl border border-slate-200/80 shadow-sm p-6">
                   <div className="flex items-center justify-between mb-6">
@@ -348,7 +391,7 @@ export default function Dashboard() {
                     <div className="space-y-3 flex-1">
                       {reports.slice(0, 5).map((report) => (
                         <div
-                          key={report._id}
+                          key={getReportId(report)}
                           className="p-3.5 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-between gap-3"
                         >
                           <div className="min-w-0">
@@ -356,7 +399,7 @@ export default function Dashboard() {
                               {report.filename}
                             </p>
                             <p className="text-xs text-slate-500 mt-0.5">
-                              {report.document_category} • {report.confidence_score}%
+                              {report.document_category || "Unknown"} • {report.verification_status || "Processed"}
                             </p>
                           </div>
                           <span
@@ -364,7 +407,7 @@ export default function Dashboard() {
                               report.fraud_risk
                             )}`}
                           >
-                            {report.fraud_risk}
+                            {report.fraud_risk || "Unknown"}
                           </span>
                         </div>
                       ))}
@@ -375,9 +418,7 @@ export default function Dashboard() {
             </div>
           )}
 
-          {/* ========================= */}
           {/* UPLOAD HISTORY */}
-          {/* ========================= */}
           {activeSection === "uploads" && (
             <div className="mt-8 bg-white rounded-2xl border border-slate-200/80 shadow-sm p-6">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
@@ -406,33 +447,33 @@ export default function Dashboard() {
                         <th className="py-3.5 pr-4">Document</th>
                         <th className="py-3.5 px-4">Category</th>
                         <th className="py-3.5 px-4">Status</th>
-                        <th className="py-3.5 px-4">Risk</th>
-                        <th className="py-3.5 pl-4 text-right">Confidence</th>
+                        <th className="py-3.5 pl-4 text-right">Risk</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 text-sm">
                       {filteredReports.map((report) => (
-                        <tr key={report._id} className="hover:bg-slate-50/80 transition">
+                        <tr
+                          key={getReportId(report)}
+                          onClick={() => navigate(`/result/${getReportId(report)}`)}
+                          className="hover:bg-slate-50/80 transition cursor-pointer"
+                        >
                           <td className="py-4 pr-4 font-medium text-slate-900">
                             {report.filename}
                           </td>
                           <td className="py-4 px-4 text-slate-600">
-                            {report.document_category}
+                            {report.document_category || "Unknown"}
                           </td>
                           <td className="py-4 px-4 text-slate-600">
                             {report.verification_status || "Processed"}
                           </td>
-                          <td className="py-4 px-4">
+                          <td className="py-4 pl-4 text-right">
                             <span
                               className={`px-3 py-1 rounded-lg text-xs font-semibold ${getRiskBadge(
                                 report.fraud_risk
                               )}`}
                             >
-                              {report.fraud_risk}
+                              {report.fraud_risk || "Unknown"}
                             </span>
-                          </td>
-                          <td className="py-4 pl-4 text-right font-semibold text-slate-800">
-                            {report.confidence_score}%
                           </td>
                         </tr>
                       ))}
@@ -443,9 +484,7 @@ export default function Dashboard() {
             </div>
           )}
 
-          {/* ========================= */}
           {/* REPORTS */}
-          {/* ========================= */}
           {activeSection === "reports" && (
             <div className="mt-8 bg-white rounded-2xl border border-slate-200/80 shadow-sm p-6">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
@@ -468,53 +507,54 @@ export default function Dashboard() {
                 </div>
               ) : (
                 <div className="space-y-3">
-                  {filteredReports.map((report) => (
-                    <div
-                      key={report._id}
-                      className="border border-slate-200/80 rounded-xl p-5 flex flex-col md:flex-row md:items-center md:justify-between gap-4 hover:border-slate-300 transition"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-3 flex-wrap">
-                          <h3 className="text-base font-semibold text-slate-900 truncate">
-                            {report.filename}
-                          </h3>
-                          <span
-                            className={`px-2.5 py-0.5 rounded-lg text-xs font-semibold ${getRiskBadge(
-                              report.fraud_risk
-                            )}`}
-                          >
-                            {report.fraud_risk} Risk
-                          </span>
+                  {filteredReports.map((report) => {
+                    const reportId = getReportId(report)
+                    return (
+                      <div
+                        key={reportId}
+                        className="border border-slate-200/80 rounded-xl p-5 flex flex-col md:flex-row md:items-center md:justify-between gap-4 hover:border-slate-300 transition"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-3 flex-wrap">
+                            <h3 className="text-base font-semibold text-slate-900 truncate">
+                              {report.filename}
+                            </h3>
+                            <span
+                              className={`px-2.5 py-0.5 rounded-lg text-xs font-semibold ${getRiskBadge(
+                                report.fraud_risk
+                              )}`}
+                            >
+                              {report.fraud_risk || "Unknown"} Risk
+                            </span>
+                          </div>
+                          <p className="text-sm text-slate-500 mt-1">
+                            {report.document_category || "Unknown"} • {report.verification_status || "Analyzed"}
+                          </p>
                         </div>
-                        <p className="text-sm text-slate-500 mt-1">
-                          {report.document_category} • {report.verification_status || "Analyzed"} • Confidence: {report.confidence_score}%
-                        </p>
-                      </div>
 
-                      <div className="flex items-center gap-3 shrink-0">
-                        <button
-                          onClick={() => handleDownloadReport(report._id)}
-                          className="bg-slate-900 hover:bg-slate-800 text-white px-4 py-2.5 rounded-xl text-sm font-medium transition"
-                        >
-                          Download PDF
-                        </button>
-                        <button
-                          onClick={() => handleVerifyReport(report._id)}
-                          className="bg-slate-100 hover:bg-slate-200 text-slate-700 px-4 py-2.5 rounded-xl text-sm font-medium transition"
-                        >
-                          Verify Link
-                        </button>
+                        <div className="flex items-center gap-3 shrink-0">
+                          <button
+                            onClick={() => handleDownloadReport(reportId)}
+                            className="bg-slate-900 hover:bg-slate-800 text-white px-4 py-2.5 rounded-xl text-sm font-medium transition"
+                          >
+                            Download PDF
+                          </button>
+                          <button
+                            onClick={() => handleVerifyReport(report)}
+                            className="bg-slate-100 hover:bg-slate-200 text-slate-700 px-4 py-2.5 rounded-xl text-sm font-medium transition"
+                          >
+                            Verify Link
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    )
+                  })}
                 </div>
               )}
             </div>
           )}
 
-          {/* ========================= */}
           {/* ANALYTICS */}
-          {/* ========================= */}
           {activeSection === "analytics" && (
             <div className="mt-8 bg-white rounded-2xl border border-slate-200/80 shadow-sm p-6">
               <h2 className="text-lg font-semibold text-slate-900">
@@ -549,9 +589,7 @@ export default function Dashboard() {
             </div>
           )}
 
-          {/* ========================= */}
           {/* SETTINGS */}
-          {/* ========================= */}
           {activeSection === "settings" && (
             <div className="mt-8 bg-white rounded-2xl border border-slate-200/80 shadow-sm p-6 max-w-xl">
               <h2 className="text-lg font-semibold text-slate-900">Session Management</h2>
