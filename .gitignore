@@ -34,3 +34,4 @@ backend/reports/
 
 backend/dataset/samples/*
 !backend/dataset/samples/.gitkeep
+.vscode/
