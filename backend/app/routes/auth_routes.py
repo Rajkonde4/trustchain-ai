@@ -1,4 +1,5 @@
 from fastapi import APIRouter, HTTPException, status
+from pymongo.errors import DuplicateKeyError
 
 from app.models.auth_models import LoginRequest, SignupRequest
 from app.utils.auth_utils import (
@@ -13,25 +14,55 @@ router = APIRouter()
 users_collection = None
 
 
+def _get_users_collection():
+    if users_collection is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Authentication store unavailable",
+        )
+    return users_collection
+
+
+def _extract_stored_hash(user: dict) -> str:
+    password_hash = user.get("password_hash")
+    if isinstance(password_hash, str) and password_hash.strip():
+        return password_hash
+    legacy_password = user.get("password")
+    if isinstance(legacy_password, str) and legacy_password.strip():
+        return legacy_password
+    return ""
+
+
 @router.post("/signup", status_code=status.HTTP_201_CREATED)
 def signup(data: SignupRequest):
+    collection = _get_users_collection()
     normalized_email = data.email.strip().lower()
-    existing_user = users_collection.find_one({"email": normalized_email})
+    existing_user = collection.find_one({"email": normalized_email})
     if existing_user:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="User already exists",
         )
 
+    cleaned_name = data.name.strip()
     user_doc = {
-        "name": data.name.strip(),
+        "name": cleaned_name,
         "email": normalized_email,
         "password_hash": hash_password(data.password),
     }
-    result = users_collection.insert_one(user_doc)
-    user_id = str(result.inserted_id)
 
-    token = create_access_token({"email": normalized_email, "name": user_doc["name"]})
+    try:
+        result = collection.insert_one(user_doc)
+    except DuplicateKeyError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="User already exists",
+        ) from exc
+
+    user_id = str(result.inserted_id)
+    token = create_access_token(
+        {"sub": user_id, "email": normalized_email, "name": cleaned_name}
+    )
     return success_response(
         "Account created successfully",
         {
@@ -40,7 +71,7 @@ def signup(data: SignupRequest):
             "expires_in": ACCESS_TOKEN_EXPIRE_MINUTES * 60,
             "user": {
                 "id": user_id,
-                "name": user_doc["name"],
+                "name": cleaned_name,
                 "email": normalized_email,
             },
         },
@@ -49,15 +80,22 @@ def signup(data: SignupRequest):
 
 @router.post("/login")
 def login(data: LoginRequest):
+    collection = _get_users_collection()
     normalized_email = data.email.strip().lower()
-    user = users_collection.find_one({"email": normalized_email})
-    if not user or not verify_password(data.password, user.get("password_hash", "")):
+    user = collection.find_one({"email": normalized_email})
+    stored_hash = _extract_stored_hash(user) if user else ""
+
+    if not user or not verify_password(data.password, stored_hash):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",
         )
 
-    token = create_access_token({"email": user["email"], "name": user.get("name", "")})
+    user_id = str(user["_id"])
+    user_name = user.get("name", "")
+    token = create_access_token(
+        {"sub": user_id, "email": user["email"], "name": user_name}
+    )
     return success_response(
         "Login successful",
         {
@@ -65,8 +103,8 @@ def login(data: LoginRequest):
             "token_type": "bearer",
             "expires_in": ACCESS_TOKEN_EXPIRE_MINUTES * 60,
             "user": {
-                "id": str(user["_id"]),
-                "name": user.get("name", ""),
+                "id": user_id,
+                "name": user_name,
                 "email": user["email"],
             },
         },

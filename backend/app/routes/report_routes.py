@@ -1,7 +1,8 @@
 import os
 from pathlib import Path
+
 from bson import ObjectId
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import FileResponse
 
 from app.dependencies.auth import (
@@ -19,18 +20,32 @@ router = APIRouter()
 reports_collection = None
 
 BASE_DIR = Path(__file__).resolve().parents[2]
-REPORTS_DIR = os.path.abspath(os.getenv("REPORTS_DIR", str(BASE_DIR / "reports")))
+REPORTS_DIR = Path(os.getenv("REPORTS_DIR", str(BASE_DIR / "reports"))).resolve()
 
 
-def _safe_report_path(report_id: str, stored_path: str | None) -> str:
-    candidate = os.path.abspath(
-        stored_path or os.path.join(REPORTS_DIR, f"report_{report_id}.pdf")
+def _safe_report_path(report_id: str, stored_path: str | None) -> Path:
+    reports_root = Path(REPORTS_DIR).resolve()
+    raw_candidate = (
+        Path(stored_path) if stored_path else (reports_root / f"report_{report_id}.pdf")
     )
-    if os.path.commonpath([REPORTS_DIR, candidate]) != REPORTS_DIR:
-        raise HTTPException(status_code=403, detail="Invalid report path")
-    if not os.path.exists(candidate):
+    candidate = raw_candidate.resolve()
+    try:
+        candidate.relative_to(reports_root)
+    except ValueError as exc:
+        raise HTTPException(status_code=403, detail="Invalid report path") from exc
+
+    if not candidate.is_file():
         raise HTTPException(status_code=404, detail="PDF file not found on disk")
     return candidate
+
+
+def _get_reports_collection():
+    if reports_collection is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Report store unavailable",
+        )
+    return reports_collection
 
 
 def _build_masked_fields(report: dict) -> dict[str, str | None]:
@@ -49,12 +64,14 @@ def get_single_report(
     report_id: str,
     user_email: str = Depends(get_current_user_email),
 ):
+    collection = _get_reports_collection()
     if not ObjectId.is_valid(report_id):
         raise HTTPException(status_code=400, detail="Invalid Report ID")
 
-    report = reports_collection.find_one({
+    normalized_email = user_email.strip().lower()
+    report = collection.find_one({
         "_id": ObjectId(report_id),
-        "user_email": user_email,
+        "user_email": normalized_email,
     })
 
     if not report:
@@ -81,9 +98,11 @@ def get_single_report(
 
 @router.get("/reports", response_model=list[ReportSummaryResponse])
 def get_reports(user_email: str = Depends(get_current_user_email)):
+    collection = _get_reports_collection()
+    normalized_email = user_email.strip().lower()
     reports = list(
-        reports_collection.find(
-            {"user_email": user_email},
+        collection.find(
+            {"user_email": normalized_email},
             {"extracted_text": 0, "pdf_report": 0},
         )
     )
@@ -109,12 +128,14 @@ def download_report(
     report_id: str,
     user_email: str = Depends(get_download_user_email),
 ):
+    collection = _get_reports_collection()
     if not ObjectId.is_valid(report_id):
         raise HTTPException(status_code=400, detail="Invalid Report ID")
 
-    report = reports_collection.find_one({
+    normalized_email = user_email.strip().lower()
+    report = collection.find_one({
         "_id": ObjectId(report_id),
-        "user_email": user_email,
+        "user_email": normalized_email,
     })
 
     if not report:
@@ -123,7 +144,7 @@ def download_report(
     pdf_path = _safe_report_path(report_id, report.get("pdf_report"))
 
     return FileResponse(
-        pdf_path,
+        str(pdf_path),
         media_type="application/pdf",
         filename=f"report_{report_id}.pdf",
     )
@@ -131,11 +152,12 @@ def download_report(
 
 @router.get("/verify/{report_id}", response_model=PublicVerifyResponse)
 def verify_document(report_id: str):
+    collection = _get_reports_collection()
     report = None
     if ObjectId.is_valid(report_id):
-        report = reports_collection.find_one({"_id": ObjectId(report_id)})
+        report = collection.find_one({"_id": ObjectId(report_id)})
     if not report:
-        report = reports_collection.find_one({"verification_token": report_id})
+        report = collection.find_one({"verification_token": report_id})
     if not report:
         raise HTTPException(status_code=404, detail="Invalid Verification ID")
 

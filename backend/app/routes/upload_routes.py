@@ -1,12 +1,13 @@
 import asyncio
 import hashlib
 import io
+import os
 import secrets
 from datetime import datetime, timezone
 from pathlib import PurePosixPath, PureWindowsPath
 
 from bson import ObjectId
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from PIL import Image, UnidentifiedImageError
 
 from app.config.settings import (
@@ -53,15 +54,23 @@ from app.utils.validators import validate_file_size, validate_file_type
 router = APIRouter()
 reports_collection = None
 
+STAGE_TIMEOUT_SECONDS = float(os.getenv("UPLOAD_STAGE_TIMEOUT_SECONDS", "60"))
+
+
+def _get_reports_collection():
+    if reports_collection is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Report store unavailable",
+        )
+    return reports_collection
+
 
 def _sanitize_filename(filename: str | None) -> str:
     raw = (filename or "upload").strip()
     win_name = PureWindowsPath(raw).name
-    posix_name = PurePosixPath(win_name).name
-    cleaned = posix_name.strip().lstrip(".")
-    # Preserve normal filenames like "pan_scan.png" while stripping traversal prefixes
-    cleaned = PurePosixPath(win_name).name.strip()
-    return cleaned or "upload"
+    posix_name = PurePosixPath(win_name).name.strip()
+    return posix_name or "upload"
 
 
 async def _read_upload_with_cap(file: UploadFile, max_bytes: int) -> bytes:
@@ -125,6 +134,9 @@ async def upload_file(
     file: UploadFile = File(...),
     user_email: str = Depends(get_current_user_email),
 ):
+    collection = _get_reports_collection()
+    normalized_user_email = user_email.strip().lower()
+
     if not validate_file_type(file.content_type):
         return error_response("Unsupported File Type")
 
@@ -145,21 +157,38 @@ async def upload_file(
 
     try:
         if detected_mime == "application/pdf":
-            await asyncio.to_thread(_validate_pdf_page_count, contents)
-            extracted_text, metadata, vision_bytes = await asyncio.to_thread(
-                extract_text_from_pdf, contents
+            await asyncio.wait_for(
+                asyncio.to_thread(_validate_pdf_page_count, contents),
+                timeout=STAGE_TIMEOUT_SECONDS,
+            )
+            extracted_text, metadata, vision_bytes = await asyncio.wait_for(
+                asyncio.to_thread(extract_text_from_pdf, contents),
+                timeout=STAGE_TIMEOUT_SECONDS,
             )
         else:
-            await asyncio.to_thread(_validate_image_budget, contents)
-            extracted_text, metadata = await asyncio.to_thread(
-                extract_text_from_image, contents
+            await asyncio.wait_for(
+                asyncio.to_thread(_validate_image_budget, contents),
+                timeout=STAGE_TIMEOUT_SECONDS,
+            )
+            extracted_text, metadata = await asyncio.wait_for(
+                asyncio.to_thread(extract_text_from_image, contents),
+                timeout=STAGE_TIMEOUT_SECONDS,
             )
             vision_bytes = contents
+    except asyncio.TimeoutError:
+        return error_response("Document parsing timed out")
     except ValueError:
         return error_response("Unable to parse document content")
 
     if vision_bytes:
-        suite = await asyncio.to_thread(_run_vision_suite, vision_bytes)
+        try:
+            suite = await asyncio.wait_for(
+                asyncio.to_thread(_run_vision_suite, vision_bytes),
+                timeout=STAGE_TIMEOUT_SECONDS,
+            )
+        except asyncio.TimeoutError:
+            return error_response("Vision analysis timed out")
+
         blur_analysis = suite["blur"]
         contour_analysis = suite["contour"]
         screenshot_analysis = suite["screenshot"]
@@ -254,29 +283,35 @@ async def upload_file(
     verification_url = f"{FRONTEND_URL}/verify/{verification_token}"
     created_at = datetime.now(timezone.utc)
 
-    pdf_file = await asyncio.to_thread(
-        generate_pdf_report,
-        report_id=report_id,
-        file=safe_filename,
-        document_category=document_category,
-        verification_status=analysis["verification_status"],
-        fraud_risk=analysis["fraud_risk"],
-        confidence_score=analysis["confidence_score"],
-        document_hash=document_hash,
-        name=name,
-        pan_number=pan_number,
-        aadhaar_number=aadhaar_number,
-        dob=dob,
-        gender="Not Found",
-        invoice_number=invoice_number,
-        total_amount=total_amount,
-        verification_url=verification_url,
-        fraud_reasons=analysis["reasons"],
-        vision_analysis=vision_analysis,
-        tampering_analysis=tampering_analysis,
-    )
+    try:
+        pdf_file = await asyncio.wait_for(
+            asyncio.to_thread(
+                generate_pdf_report,
+                report_id=report_id,
+                file=safe_filename,
+                document_category=document_category,
+                verification_status=analysis["verification_status"],
+                fraud_risk=analysis["fraud_risk"],
+                confidence_score=analysis["confidence_score"],
+                document_hash=document_hash,
+                name=name,
+                pan_number=pan_number,
+                aadhaar_number=aadhaar_number,
+                dob=dob,
+                gender="Not Found",
+                invoice_number=invoice_number,
+                total_amount=total_amount,
+                verification_url=verification_url,
+                fraud_reasons=analysis["reasons"],
+                vision_analysis=vision_analysis,
+                tampering_analysis=tampering_analysis,
+            ),
+            timeout=STAGE_TIMEOUT_SECONDS,
+        )
+    except asyncio.TimeoutError:
+        return error_response("PDF generation timed out")
 
-    reports_collection.insert_one({
+    report_doc = {
         "_id": ObjectId(report_id),
         "filename": safe_filename,
         "document_category": document_category,
@@ -291,7 +326,7 @@ async def upload_file(
         "vision_analysis": vision_analysis,
         "tampering_analysis": tampering_analysis,
         "verification_url": verification_url,
-        "user_email": user_email,
+        "user_email": normalized_user_email,
         "name": name,
         "pan_number": pan_number,
         "aadhaar_number": aadhaar_number,
@@ -301,7 +336,9 @@ async def upload_file(
         "quality_issues": analysis.get("quality_issues", []),
         "fraud_reasons": analysis["reasons"],
         "created_at": created_at,
-    })
+    }
+
+    await asyncio.to_thread(collection.insert_one, report_doc)
 
     return success_response(
         "Upload successful",

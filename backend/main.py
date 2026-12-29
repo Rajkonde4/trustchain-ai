@@ -1,17 +1,10 @@
 import os
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.database.mongodb import reports_collection, users_collection
+from app.routes import auth_routes, report_routes, upload_routes
 from app.utils.exception_handler import global_exception_handler
-from app.database.mongodb import (
-    users_collection,
-    reports_collection,
-)
-from app.routes import (
-    auth_routes,
-    upload_routes,
-    report_routes,
-)
 
 # =========================
 # FASTAPI APP
@@ -38,29 +31,60 @@ app.include_router(upload_routes.router)
 app.include_router(report_routes.router)
 
 # =========================
-# CORS
+# CORS & SECURITY HEADERS
 # =========================
 
-default_origins = "http://localhost:5173,http://127.0.0.1:5173"
+default_origins = (
+    "https://trusttchain.netlify.app,"
+    "http://localhost:5173,"
+    "http://127.0.0.1:5173"
+)
 allowed_origins = [
-    origin.strip()
+    origin.strip().rstrip("/")
     for origin in os.getenv("CORS_ORIGINS", default_origins).split(",")
-    if origin.strip()
+    if origin.strip() and origin.strip() != "*"
 ]
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=allowed_origins,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    if request.url.path in ("/login", "/signup"):
+        response.headers.setdefault("Cache-Control", "no-store")
+    return response
+
+
 # =========================
-# HOME ROUTE
+# HOME & HEALTH ROUTES
 # =========================
 
 
 @app.get("/")
 def home():
     return {"message": "TrustChain AI Backend Running"}
+
+
+@app.get("/health")
+def health():
+    return {
+        "status": "ok",
+        "collections_bound": all(
+            col is not None
+            for col in (
+                auth_routes.users_collection,
+                upload_routes.reports_collection,
+                report_routes.reports_collection,
+            )
+        ),
+    }
