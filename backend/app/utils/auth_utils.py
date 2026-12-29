@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from jose import JWTError, jwt
 from jose.exceptions import ExpiredSignatureError
 from passlib.context import CryptContext
+from passlib.exc import UnknownHashError
 
 from app.config.settings import ALGORITHM, SECRET_KEY
 
@@ -19,8 +20,21 @@ def hash_password(password: str) -> str:
     return pwd_context.hash(password)
 
 
-def verify_password(plain_password: str, hashed_password: str) -> bool:
-    return pwd_context.verify(plain_password, hashed_password)
+def verify_password(plain_password: str, hashed_password: str | None) -> bool:
+    if (
+        not plain_password
+        or not isinstance(hashed_password, str)
+        or not hashed_password.strip()
+    ):
+        return False
+    try:
+        return pwd_context.verify(plain_password, hashed_password)
+    except UnknownHashError:
+        logger.warning("Unrecognized password hash format encountered during login")
+        return False
+    except ValueError:
+        logger.warning("Malformed password hash encountered during login")
+        return False
 
 
 def create_access_token(data: dict, expires_minutes: int | None = None) -> str:
