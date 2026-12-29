@@ -27,6 +27,8 @@ def mask_dob(dob: str | None) -> str | None:
     text = str(dob).strip()
     if len(text) <= 4:
         return "****"
+    if re.fullmatch(r"\d{4}[-/]\d{2}[-/]\d{2}", text):
+        return f"**/**/{text[:4]}"
     if "/" in text or "-" in text:
         return f"**/**/{text[-4:]}"
     return f"****{text[-4:]}"
