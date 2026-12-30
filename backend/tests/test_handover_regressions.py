@@ -21,20 +21,20 @@ def test_pan_normalization_and_quality_penalty_cap():
     }
 
     result = analyze_document(
-        extracted_text="INCOME TAX DEPARTMENT PERMANENT ACCOUNT NUMBER ABCDE1234F DOB 01/01/1990",
-        metadata={},
-        document_category="PAN Card",
-        pan_number="  abcde1234f \n",
-        aadhaar_number=None,
-        name="RAJ KONDE",
-        dob="01/01/1990",
-        invoice_number=None,
-        total_amount=None,
-        blur_score=40.0,
-        quality_status="Blurry",
-        vision_analysis=vision_analysis,
-        tampering_analysis={},
-    )
+            extracted_text="INCOME TAX DEPARTMENT PERMANENT ACCOUNT NUMBER ABCPE1234F DOB 01/01/1990",
+            metadata={},
+            document_category="PAN Card",
+            pan_number="  abcpe1234f \n",
+            aadhaar_number=None,
+            name="RAJ KONDE",
+            dob="01/01/1990",
+            invoice_number=None,
+            total_amount=None,
+            blur_score=40.0,
+            quality_status="Blurry",
+            vision_analysis=vision_analysis,
+            tampering_analysis={},
+        )
 
     assert result["risk_score"] == 0
     assert result["confidence_score"] >= 85

@@ -24,6 +24,8 @@ from app.services.field_extraction_service import (
     extract_invoice_number,
     extract_name,
     extract_pan_number,
+    extract_subtotal,
+    extract_tax_amount,
     extract_total_amount,
 )
 from app.services.fraud_detection_service import analyze_document
@@ -313,6 +315,8 @@ async def upload_file(
     dob = extract_dob(extracted_text)
     invoice_number = extract_invoice_number(extracted_text)
     total_amount = extract_total_amount(extracted_text)
+    subtotal = extract_subtotal(extracted_text)
+    tax_amount = extract_tax_amount(extracted_text)
     document_category = classify_document(extracted_text)
 
     analysis_source_type = (
@@ -329,6 +333,8 @@ async def upload_file(
         dob=dob,
         invoice_number=invoice_number,
         total_amount=total_amount,
+        subtotal=subtotal,
+        tax_amount=tax_amount,
         vision_analysis=vision_analysis,
         tampering_analysis=tampering_analysis,
         quality_status=quality_status,

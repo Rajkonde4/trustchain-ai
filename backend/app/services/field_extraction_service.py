@@ -130,3 +130,48 @@ def extract_name(text: str) -> str:
             return line
 
     return "Not Extracted"
+
+def _parse_amount(raw: str) -> float | None:
+    cleaned = raw.replace(",", "").strip()
+    try:
+        return float(cleaned)
+    except ValueError:
+        return None
+
+
+def extract_subtotal(text: str) -> float | None:
+    if not text:
+        return None
+    match = re.search(
+        rf"\b(?:Sub\s*total|Subtotal)\b\s*[:\-]?\s*{CURRENCY_PREFIX}?\s*{AMOUNT_PATTERN}",
+        text,
+        re.IGNORECASE,
+    )
+    return _parse_amount(match.group(1)) if match else None
+
+
+def extract_tax_amount(text: str) -> float | None:
+    if not text:
+        return None
+
+    cgst = re.search(
+        rf"\bCGST\b\s*[:\-]?\s*{CURRENCY_PREFIX}?\s*{AMOUNT_PATTERN}",
+        text,
+        re.IGNORECASE,
+    )
+    sgst = re.search(
+        rf"\bSGST\b\s*[:\-]?\s*{CURRENCY_PREFIX}?\s*{AMOUNT_PATTERN}",
+        text,
+        re.IGNORECASE,
+    )
+    if cgst and sgst:
+        v1, v2 = _parse_amount(cgst.group(1)), _parse_amount(sgst.group(1))
+        if v1 is not None and v2 is not None:
+            return round(v1 + v2, 2)
+
+    match = re.search(
+        rf"\b(?:IGST|GST|Tax\s*Amount|VAT|Tax)\b\s*[:\-]?\s*{CURRENCY_PREFIX}?\s*{AMOUNT_PATTERN}",
+        text,
+        re.IGNORECASE,
+    )
+    return _parse_amount(match.group(1)) if match else None
