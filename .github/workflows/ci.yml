@@ -2,9 +2,12 @@
 
 on:
   push:
-    branches: [main, phase0-task1-api-privacy]
+    branches:
+      - fix/audit-stabilisation
+      - main
   pull_request:
-    branches: [main]
+    branches:
+      - main
 
 jobs:
   backend:
@@ -14,24 +17,28 @@ jobs:
         working-directory: backend
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install system OCR/PDF tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends tesseract-ocr poppler-utils libgl1 libglib2.0-0
-      - name: Install Python dependencies
+          cache: "pip"
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install backend dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt pytest httpx
+          pip install -r requirements.txt
+          pip install pytest httpx
+
       - name: Run pytest
         env:
-          SECRET_KEY: ci-test-secret-key
-          ALGORITHM: HS256
+          SECRET_KEY: ci-test-secret-key-0123456789abcdef
+          PII_HASH_KEY: ci-test-pii-hash-key-0123456789abcdef
           MONGO_URI: mongodb://localhost:27017/trustchain_ci
           FRONTEND_URL: http://localhost:5173
-        run: pytest -v
+          REPORTS_DIR: /tmp/trustchain_ci_reports
+          QR_CODES_DIR: /tmp/trustchain_ci_qr
+        run: python -m pytest -v
 
   frontend:
     runs-on: ubuntu-latest
@@ -40,10 +47,18 @@ jobs:
         working-directory: frontend
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
           cache: "npm"
           cache-dependency-path: frontend/package-lock.json
-      - run: npm ci
-      - run: npm run build
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build frontend
+        env:
+          VITE_API_URL: https://trustchain-ai-h1sl.onrender.com
+          VITE_FRONTEND_URL: https://trusttchain.netlify.app
+        run: npm run build
