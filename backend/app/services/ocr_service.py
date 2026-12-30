@@ -15,6 +15,15 @@ if os.getenv("TESSERACT_CMD"):
 elif os.name == "nt" and os.path.exists(_default_win_tesseract):
     pytesseract.pytesseract.tesseract_cmd = _default_win_tesseract
 
+OCR_TIMEOUT_SECONDS = float(os.getenv("OCR_TIMEOUT_SECONDS", "25"))
+
+
+def _run_ocr(image: Image.Image) -> str:
+    try:
+        return pytesseract.image_to_string(image, timeout=OCR_TIMEOUT_SECONDS)
+    except RuntimeError as exc:
+        raise TimeoutError("OCR timed out") from exc
+
 
 # =========================
 # EXTRACT TEXT FROM PDF
@@ -63,8 +72,8 @@ def extract_text_from_pdf(contents):
                 # Fallback to OCR for scanned pages
                 pix = page.get_pixmap(matrix=pymupdf.Matrix(2, 2))
                 image_bytes = pix.tobytes("png")
-                image = Image.open(io.BytesIO(image_bytes))
-                page_text = pytesseract.image_to_string(image)
+                with Image.open(io.BytesIO(image_bytes)) as image:
+                    page_text = _run_ocr(image)
                 extracted_text += page_text + "\n"
                 ocr_pages += 1
 
@@ -88,14 +97,17 @@ def extract_text_from_image(contents):
     except Exception as e:
         raise ValueError(f"Invalid or corrupted image file: {e}")
 
-    metadata["format"] = image.format
-    metadata["mode"] = image.mode
-    metadata["size"] = image.size
+    try:
+        metadata["format"] = image.format
+        metadata["mode"] = image.mode
+        metadata["size"] = image.size
 
-    exif_data = image.getexif()
-    for tag_id, value in exif_data.items():
-        metadata[str(tag_id)] = str(value)
+        exif_data = image.getexif()
+        for tag_id, value in exif_data.items():
+            metadata[str(tag_id)] = str(value)
 
-    extracted_text = pytesseract.image_to_string(image)
+        extracted_text = _run_ocr(image)
+    finally:
+        image.close()
 
     return extracted_text, metadata
