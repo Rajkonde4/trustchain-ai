@@ -12,6 +12,16 @@ export default function Signup() {
   const [error, setError] = useState("")
   const [success, setSuccess] = useState("")
 
+  const extractErrorMessage = (data) => {
+    if (typeof data?.detail === "string" && data.detail) return data.detail
+    if (Array.isArray(data?.detail) && data.detail.length > 0) {
+      const first = data.detail[0]
+      if (typeof first === "string") return first
+      if (typeof first?.msg === "string") return first.msg
+    }
+    return data?.message || "Signup failed."
+  }
+
   const handleSignup = async (e) => {
     e.preventDefault()
 
@@ -20,8 +30,8 @@ export default function Signup() {
       return
     }
 
-    if (password.length < 6) {
-      setError("Password must be at least 6 characters.")
+    if (password.length < 8) {
+      setError("Password must be at least 8 characters.")
       return
     }
 
@@ -42,13 +52,18 @@ export default function Signup() {
         }),
       })
 
-      const data = await response.json()
+      let data = {}
+      try {
+        data = await response.json()
+      } catch {
+        data = {}
+      }
 
-      if (data.success || data.message === "Signup successful") {
+      if (response.ok && (data.success || data.message === "Signup successful")) {
         setSuccess("Account created. Redirecting to login...")
         setTimeout(() => navigate("/login"), 1000)
       } else {
-        setError(data.message || "Signup failed.")
+        setError(extractErrorMessage(data))
       }
     } catch (err) {
       console.error("Signup error:", err)
@@ -61,7 +76,6 @@ export default function Signup() {
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex items-center justify-center px-6 py-12">
       <div className="w-full max-w-md">
-        {/* BRAND */}
         <div className="text-center mb-8">
           <Link to="/" className="text-2xl font-bold tracking-tight text-slate-900">
             TrustChain <span className="text-blue-600">AI</span>
@@ -71,7 +85,6 @@ export default function Signup() {
           </p>
         </div>
 
-        {/* CARD */}
         <div className="bg-white border border-slate-200/80 rounded-2xl shadow-sm p-8">
           <h1 className="text-xl font-bold text-slate-900">Create Account</h1>
           <p className="text-sm text-slate-500 mt-1">
@@ -126,7 +139,7 @@ export default function Signup() {
               <input
                 type="password"
                 autoComplete="new-password"
-                placeholder="At least 6 characters"
+                placeholder="At least 8 characters"
                 className="w-full mt-1.5 px-4 py-3 rounded-xl border border-slate-200 bg-slate-50/50 text-sm text-slate-900 outline-none focus:bg-white focus:border-slate-900 transition"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}

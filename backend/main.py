@@ -1,18 +1,26 @@
 from contextlib import asynccontextmanager
+import logging
 import os
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config.settings import validate_runtime_settings
-from app.database.mongodb import reports_collection, users_collection
+from app.database.indexes import ensure_indexes
+from app.database.mongodb import db, reports_collection, users_collection
 from app.routes import auth_routes, report_routes, upload_routes
 from app.utils.exception_handler import global_exception_handler
+
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     validate_runtime_settings(require_mongo=True)
+    try:
+        ensure_indexes(db)
+    except Exception as exc:
+        logger.error("Startup index creation failed: %s", exc.__class__.__name__)
     yield
 
 

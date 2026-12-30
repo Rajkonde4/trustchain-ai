@@ -61,6 +61,11 @@ from app.utils.file_signatures import detect_file_signature
 from app.utils.response_handler import error_response, success_response
 from app.utils.validators import validate_file_size, validate_file_type
 
+from app.utils.rate_limit import check_rate_limit
+
+UPLOAD_RATE_LIMIT = int(os.getenv("UPLOAD_RATE_LIMIT", "30"))
+UPLOAD_RATE_WINDOW = int(os.getenv("UPLOAD_RATE_WINDOW_SECONDS", "3600"))
+
 router = APIRouter()
 logger = logging.getLogger(__name__)
 reports_collection = None
@@ -202,6 +207,12 @@ async def upload_file(
 ):
     collection = _get_reports_collection()
     normalized_user_email = user_email.strip().lower()
+
+    check_rate_limit(
+        f"upload:{normalized_user_email}",
+        limit=UPLOAD_RATE_LIMIT,
+        window_seconds=UPLOAD_RATE_WINDOW,
+    )
 
     if not validate_file_type(file.content_type):
         return error_response("Unsupported File Type")

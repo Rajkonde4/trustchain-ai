@@ -1,28 +1,11 @@
-from pymongo import MongoClient
-
-from app.config.settings import (
-    MONGO_URI
-)
-
-# CLIENT
-client = MongoClient(
-    MONGO_URI
-)
-
-# DATABASE
-db = client["trustchain_ai"]
-
-# COLLECTIONS
-users_collection = db["users"]
-
-reports_collection = db[
-    "verification_reports"
-]
-
+import os
 import certifi
 from pymongo import MongoClient
 
 from app.config.settings import MONGO_URI
+
+USERS_COLLECTION = os.getenv("USERS_COLLECTION", "users")
+REPORTS_COLLECTION = os.getenv("REPORTS_COLLECTION", "verification_reports")
 
 client = MongoClient(
     MONGO_URI,
@@ -33,5 +16,5 @@ client = MongoClient(
 )
 
 db = client["trustchain_ai"]
-users_collection = db["users"]
-reports_collection = db["reports"]
+users_collection = db[USERS_COLLECTION]
+reports_collection = db[REPORTS_COLLECTION]

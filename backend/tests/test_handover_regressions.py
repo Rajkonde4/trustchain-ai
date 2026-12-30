@@ -1,5 +1,5 @@
 from pathlib import Path
-from types import SimpleNamespace
+from starlette.requests import Request
 import pytest
 from fastapi import HTTPException
 
@@ -21,20 +21,20 @@ def test_pan_normalization_and_quality_penalty_cap():
     }
 
     result = analyze_document(
-            extracted_text="INCOME TAX DEPARTMENT PERMANENT ACCOUNT NUMBER ABCPE1234F DOB 01/01/1990",
-            metadata={},
-            document_category="PAN Card",
-            pan_number="  abcpe1234f \n",
-            aadhaar_number=None,
-            name="RAJ KONDE",
-            dob="01/01/1990",
-            invoice_number=None,
-            total_amount=None,
-            blur_score=40.0,
-            quality_status="Blurry",
-            vision_analysis=vision_analysis,
-            tampering_analysis={},
-        )
+        extracted_text="INCOME TAX DEPARTMENT PERMANENT ACCOUNT NUMBER ABCPE1234F DOB 01/01/1990",
+        metadata={},
+        document_category="PAN Card",
+        pan_number="  abcpe1234f \n",
+        aadhaar_number=None,
+        name="RAJ KONDE",
+        dob="01/01/1990",
+        invoice_number=None,
+        total_amount=None,
+        blur_score=40.0,
+        quality_status="Blurry",
+        vision_analysis=vision_analysis,
+        tampering_analysis={},
+    )
 
     assert result["risk_score"] == 0
     assert result["confidence_score"] >= 85
@@ -52,12 +52,23 @@ def test_duplicate_signup_returns_409():
         def insert_one(self, doc):
             self.docs.append(doc)
 
+    request = Request(
+        {
+            "type": "http",
+            "method": "POST",
+            "path": "/signup",
+            "headers": [],
+            "client": ("127.0.0.1", 12345),
+        }
+    )
+
     original = auth_routes.users_collection
     auth_routes.users_collection = FakeUsers()
     try:
         with pytest.raises(HTTPException) as exc:
             auth_routes.signup(
-                SignupRequest(name="  Raj  ", email="RAJ@example.com ", password="Password123!")
+                SignupRequest(name="  Raj  ", email="RAJ@example.com ", password="Password123!"),
+                request,
             )
         assert exc.value.status_code == 409
     finally:
