@@ -26,12 +26,14 @@ REPORTS_DIR = Path(os.getenv("REPORTS_DIR", str(BASE_DIR / "reports"))).resolve(
 def _safe_report_path(report_id: str, stored_path: str | None) -> Path:
     reports_root = Path(REPORTS_DIR).resolve()
     if stored_path:
-        candidate_raw = Path(stored_path)
+        normalized = str(stored_path).replace("\\", "/").strip()
+        candidate_raw = Path(normalized)
         raw_candidate = (
             candidate_raw if candidate_raw.is_absolute() else (reports_root / candidate_raw)
         )
     else:
         raw_candidate = reports_root / f"report_{report_id}.pdf"
+
     candidate = raw_candidate.resolve()
     try:
         candidate.relative_to(reports_root)
@@ -53,13 +55,21 @@ def _get_reports_collection():
 
 
 def _build_masked_fields(report: dict) -> dict[str, str | None]:
-    pan_src = report.get("pan_masked") if report.get("pan_masked") is not None else report.get("pan_number")
+    pan_src = (
+        report.get("pan_masked")
+        if report.get("pan_masked") is not None
+        else report.get("pan_number")
+    )
     aadhaar_src = (
         report.get("aadhaar_masked")
         if report.get("aadhaar_masked") is not None
         else report.get("aadhaar_number")
     )
-    dob_src = report.get("dob_masked") if report.get("dob_masked") is not None else report.get("dob")
+    dob_src = (
+        report.get("dob_masked")
+        if report.get("dob_masked") is not None
+        else report.get("dob")
+    )
     return {
         "name": report.get("name"),
         "pan_number": mask_pan(pan_src),
@@ -173,16 +183,12 @@ def download_report(
     )
 
 
-@router.get("/verify/{report_id}", response_model=PublicVerifyResponse)
-def verify_document(report_id: str):
+@router.get("/verify/{token}", response_model=PublicVerifyResponse)
+def verify_document(token: str):
     collection = _get_reports_collection()
-    report = None
-    if ObjectId.is_valid(report_id):
-        report = collection.find_one({"_id": ObjectId(report_id)})
+    report = collection.find_one({"verification_token": token})
     if not report:
-        report = collection.find_one({"verification_token": report_id})
-    if not report:
-        raise HTTPException(status_code=404, detail="Invalid Verification ID")
+        raise HTTPException(status_code=404, detail="Invalid Verification Token")
 
     return PublicVerifyResponse(
         verification_status=report.get("verification_status"),
