@@ -94,3 +94,44 @@ def test_report_and_verify_contracts_mask_sensitive_fields():
     finally:
         report_routes.reports_collection = prev_collection
         app.dependency_overrides.pop(get_current_user_email, None)
+
+
+def test_report_returns_stored_fraud_reasons():
+    report_id = ObjectId()
+    stored_reasons = ["Document type could not be identified"]
+    doc = {
+        "_id": report_id,
+        "user_email": "user@example.com",
+        "filename": "doc.pdf",
+        "fraud_reasons": stored_reasons,
+        "quality_issues": [],
+        "extracted_text": "",
+    }
+
+    prev_collection = report_routes.reports_collection
+    report_routes.reports_collection = _FakeCollection([doc])
+    app.dependency_overrides[get_current_user_email] = lambda: "user@example.com"
+
+    try:
+        client = TestClient(app)
+        res = client.get(
+            f"/report/{report_id}",
+            headers={"Authorization": "Bearer test-token"},
+        )
+        assert res.status_code == 200
+        assert res.json()["reasons"] == stored_reasons
+    finally:
+        report_routes.reports_collection = prev_collection
+        app.dependency_overrides.pop(get_current_user_email, None)
+
+
+def test_verify_unknown_token_returns_404():
+    prev_collection = report_routes.reports_collection
+    report_routes.reports_collection = _FakeCollection([])
+
+    try:
+        client = TestClient(app)
+        res = client.get("/verify/nonexistent-token-123")
+        assert res.status_code == 404
+    finally:
+        report_routes.reports_collection = prev_collection

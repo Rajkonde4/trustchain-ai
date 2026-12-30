@@ -184,16 +184,11 @@ def analyze_document(
             reasons.append("Total amount missing")
 
     # 4. METADATA & PLACEHOLDER CHECKS
-    if meta_forensics.get("suspicious_metadata"):
+    if meta_forensics.get("has_editing_software"):
         risk_score += 25
         reasons.append(
             meta_forensics.get("reason", "Editing software metadata detected")
         )
-    elif not meta_forensics:
-        tools = meta_forensics.get("tools_detected") or []
-        for tool in tools:
-            risk_score += 25
-            reasons.append(f"Editing software metadata detected: {tool}")
 
     if not is_text_pdf and ela_info.get("suspicious_ela"):
         quality_issues.append(

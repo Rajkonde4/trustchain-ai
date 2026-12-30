@@ -4,6 +4,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 SECRET_KEY = os.getenv("SECRET_KEY", "dev-insecure-secret-change-me")
+PII_HASH_KEY = os.getenv("PII_HASH_KEY", "")
 ALGORITHM = os.getenv("ALGORITHM", "HS256")
 MONGO_URI = os.getenv("MONGO_URI", "")
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173")
@@ -20,12 +21,35 @@ ALLOWED_FILE_TYPES = [
     "image/jpg",
 ]
 
+_INSECURE_SECRET_VALUES = {
+    "",
+    "dev-insecure-secret-change-me",
+    "replace-with-a-long-random-secret",
+    "replace-with-a-separate-32-plus-char-hmac-key",
+    "changeme",
+    "secret",
+}
+
 
 def validate_runtime_settings(require_mongo: bool = False) -> None:
-    missing = []
-    if not os.getenv("SECRET_KEY") or SECRET_KEY == "dev-insecure-secret-change-me":
-        missing.append("SECRET_KEY")
-    if require_mongo and not MONGO_URI:
-        missing.append("MONGO_URI")
-    if missing:
-        raise RuntimeError(f"Missing or insecure required environment variables: {', '.join(missing)}")
+    errors = []
+
+    secret_val = (os.getenv("SECRET_KEY") or "").strip()
+    if secret_val.lower() in _INSECURE_SECRET_VALUES or len(secret_val) < 32:
+        errors.append("SECRET_KEY (must be set, non-default, and at least 32 chars)")
+
+    pii_key_val = (os.getenv("PII_HASH_KEY") or "").strip()
+    if pii_key_val.lower() in _INSECURE_SECRET_VALUES or len(pii_key_val) < 32:
+        errors.append("PII_HASH_KEY (must be set, non-default, and at least 32 chars)")
+
+    if secret_val and pii_key_val and secret_val == pii_key_val:
+        errors.append("PII_HASH_KEY must not equal SECRET_KEY")
+
+    mongo_val = (os.getenv("MONGO_URI") or "").strip()
+    if require_mongo and not mongo_val:
+        errors.append("MONGO_URI")
+
+    if errors:
+        raise RuntimeError(
+            f"Invalid or missing runtime configuration: {', '.join(errors)}"
+        )

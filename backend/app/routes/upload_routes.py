@@ -28,6 +28,12 @@ from app.services.field_extraction_service import (
 )
 from app.services.fraud_detection_service import analyze_document
 from app.services.image_analysis_service import analyze_image_quality
+from app.services.masking_service import (
+    keyed_hash,
+    mask_aadhaar,
+    mask_dob,
+    mask_pan,
+)
 from app.services.ocr_service import (
     extract_text_from_image,
     extract_text_from_pdf,
@@ -55,6 +61,15 @@ router = APIRouter()
 reports_collection = None
 
 STAGE_TIMEOUT_SECONDS = float(os.getenv("UPLOAD_STAGE_TIMEOUT_SECONDS", "60"))
+_METADATA_ALLOWLIST = (
+    "source_type",
+    "pdf_classification",
+    "pages",
+    "text_pages",
+    "ocr_pages",
+    "producer",
+    "creator",
+)
 
 
 def _get_reports_collection():
@@ -71,6 +86,35 @@ def _sanitize_filename(filename: str | None) -> str:
     win_name = PureWindowsPath(raw).name
     posix_name = PurePosixPath(win_name).name.strip()
     return posix_name or "upload"
+
+
+def _allowlist_metadata(metadata: dict | None) -> dict:
+    src = metadata or {}
+    return {key: src[key] for key in _METADATA_ALLOWLIST if key in src}
+
+
+def _classify_pdf_source(
+    detected_mime: str,
+    extracted_text: str | None,
+    metadata: dict | None,
+) -> str:
+    if detected_mime != "application/pdf":
+        return "image_or_scan"
+
+    meta = metadata or {}
+    meta_source = str(meta.get("source_type") or "").strip().lower()
+    text_pages = int(meta.get("text_pages") or 0)
+    ocr_pages = int(meta.get("ocr_pages") or 0)
+
+    if text_pages > 0 and ocr_pages > 0:
+        return "mixed_pdf"
+    if meta_source in {"text_pdf", "digital_pdf"} or (text_pages > 0 and ocr_pages == 0):
+        return "text_pdf"
+    if meta_source in {"scanned_pdf", "image_pdf"} or ocr_pages > 0:
+        return "scanned_pdf"
+    if (extracted_text or "").strip():
+        return "text_pdf"
+    return "scanned_pdf"
 
 
 async def _read_upload_with_cap(file: UploadFile, max_bytes: int) -> bytes:
@@ -180,7 +224,16 @@ async def upload_file(
     except ValueError:
         return error_response("Unable to parse document content")
 
-    if vision_bytes:
+    pdf_classification = _classify_pdf_source(detected_mime, extracted_text, metadata)
+    metadata = dict(metadata or {})
+    metadata["pdf_classification"] = pdf_classification
+
+    run_vision = vision_bytes is not None and (
+        detected_mime != "application/pdf"
+        or pdf_classification in {"scanned_pdf", "mixed_pdf"}
+    )
+
+    if run_vision:
         try:
             suite = await asyncio.wait_for(
                 asyncio.to_thread(_run_vision_suite, vision_bytes),
@@ -202,19 +255,24 @@ async def upload_file(
         blur_score = image_analysis["blur_score"]
         quality_status = image_analysis["quality_status"]
     else:
-        blur_analysis = {"blur_score": 0, "is_blurry": False, "reason": "No visual page available"}
-        contour_analysis = {"document_detected": False, "reason": "No visual page available"}
-        screenshot_analysis = {"is_screenshot": False, "reason": "No visual page available"}
-        brightness_analysis = {"brightness_score": 0, "is_dark": False, "reason": "No visual page available"}
-        edge_analysis = {"edge_score": 0, "low_edges": False, "reason": "No visual page available"}
-        text_region_analysis = {"text_regions_detected": False, "region_count": 0, "reason": "No visual page available"}
-        crop_analysis = {"suspicious_crop": False, "reason": "No visual page available"}
+        skipped_reason = (
+            "Skipped for native text PDF"
+            if detected_mime == "application/pdf" and pdf_classification == "text_pdf"
+            else "No visual page available"
+        )
+        blur_analysis = {"blur_score": 0, "is_blurry": False, "reason": skipped_reason}
+        contour_analysis = {"document_detected": False, "reason": skipped_reason}
+        screenshot_analysis = {"is_screenshot": False, "reason": skipped_reason}
+        brightness_analysis = {"brightness_score": 0, "is_dark": False, "reason": skipped_reason}
+        edge_analysis = {"edge_score": 0, "low_edges": False, "reason": skipped_reason}
+        text_region_analysis = {"text_regions_detected": False, "region_count": 0, "reason": skipped_reason}
+        crop_analysis = {"suspicious_crop": False, "reason": skipped_reason}
         compression_analysis = {
             "image_format": "UNKNOWN",
             "blockiness_ratio": 0.0,
             "quantization_mean": None,
             "heavy_compression_detected": False,
-            "reason": "No visual page available",
+            "reason": skipped_reason,
         }
         ela_analysis = {
             "ela_applicable": False,
@@ -223,7 +281,7 @@ async def upload_file(
             "ela_std": 0.0,
             "hotspot_ratio": 0.0,
             "suspicious_ela": False,
-            "reason": "No visual page available",
+            "reason": skipped_reason,
         }
         blur_score = 0
         quality_status = "Unknown"
@@ -257,9 +315,8 @@ async def upload_file(
     total_amount = extract_total_amount(extracted_text)
     document_category = classify_document(extracted_text)
 
-    is_text_pdf = (
-        detected_mime == "application/pdf"
-        and bool((extracted_text or "").strip())
+    analysis_source_type = (
+        "text_pdf" if pdf_classification in {"text_pdf", "mixed_pdf"} else "image_or_scan"
     )
 
     analysis = analyze_document(
@@ -275,16 +332,17 @@ async def upload_file(
         vision_analysis=vision_analysis,
         tampering_analysis=tampering_analysis,
         quality_status=quality_status,
-        source_type="text_pdf" if is_text_pdf else "image_or_scan",
+        source_type=analysis_source_type,
     )
 
     report_id = str(ObjectId())
     verification_token = secrets.token_urlsafe(24)
     verification_url = f"{FRONTEND_URL}/verify/{verification_token}"
     created_at = datetime.now(timezone.utc)
+    relative_pdf_name = f"report_{report_id}.pdf"
 
     try:
-        pdf_file = await asyncio.wait_for(
+        await asyncio.wait_for(
             asyncio.to_thread(
                 generate_pdf_report,
                 report_id=report_id,
@@ -311,6 +369,7 @@ async def upload_file(
     except asyncio.TimeoutError:
         return error_response("PDF generation timed out")
 
+    raw_text = extracted_text or ""
     report_doc = {
         "_id": ObjectId(report_id),
         "filename": safe_filename,
@@ -320,17 +379,20 @@ async def upload_file(
         "confidence_score": analysis["confidence_score"],
         "document_hash": document_hash,
         "verification_token": verification_token,
-        "pdf_report": pdf_file,
-        "extracted_text": extracted_text,
-        "metadata": metadata,
+        "pdf_report": relative_pdf_name,
+        "has_extracted_text": bool(raw_text.strip()),
+        "extracted_text_length": len(raw_text),
+        "metadata": _allowlist_metadata(metadata),
         "vision_analysis": vision_analysis,
         "tampering_analysis": tampering_analysis,
         "verification_url": verification_url,
         "user_email": normalized_user_email,
         "name": name,
-        "pan_number": pan_number,
-        "aadhaar_number": aadhaar_number,
-        "dob": dob,
+        "pan_masked": mask_pan(pan_number),
+        "pan_hash": keyed_hash(pan_number),
+        "aadhaar_masked": mask_aadhaar(aadhaar_number),
+        "aadhaar_hash": keyed_hash(aadhaar_number),
+        "dob_masked": mask_dob(dob),
         "invoice_number": invoice_number,
         "total_amount": total_amount,
         "quality_issues": analysis.get("quality_issues", []),

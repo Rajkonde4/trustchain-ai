@@ -55,6 +55,7 @@ def client(monkeypatch, tmp_path):
             "fraud_risk": "Medium",
             "confidence_score": 70,
             "document_hash": "abc123",
+            "verification_token": "tok_owner_verify_123",
             "pdf_report": str(pdf_path),
             "extracted_text": "SECRET OCR TEXT",
         }
@@ -101,7 +102,11 @@ def test_report_ownership_enforced(client):
 
 def test_public_verify_does_not_leak_extracted_text(client):
     tc, report_id, _ = client
-    res = tc.get(f"/verify/{report_id}")
+
+    raw_res = tc.get(f"/verify/{report_id}")
+    assert raw_res.status_code == 404
+
+    res = tc.get("/verify/tok_owner_verify_123")
     assert res.status_code == 200
     body = res.json()
     assert body["document_hash"] == "abc123"

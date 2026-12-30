@@ -1,4 +1,5 @@
 import io
+import re
 import cv2
 import numpy as np
 from PIL import Image
@@ -18,6 +19,15 @@ EDITING_SOFTWARE_SIGNATURES = [
     "fotor",
     "paint.net",
 ]
+
+_METADATA_KEYS_TO_INSPECT = {
+    "producer",
+    "creator",
+    "creatortool",
+    "software",
+    "application",
+    "305",
+}
 
 
 # =========================
@@ -97,18 +107,22 @@ def analyze_ela(image_bytes, quality=90):
 
 def analyze_metadata_forensics(metadata):
     """
-    Inspects extracted EXIF / PDF metadata for editing software traces.
+    Inspects selected EXIF / PDF metadata fields for editing software traces.
     Missing metadata is recorded as informational, not automatic fraud.
     """
     metadata = metadata or {}
     detected_tools = []
 
-    searchable_text = " ".join(
-        f"{k} {v}" for k, v in metadata.items() if v is not None
-    ).lower()
+    inspected_values = [
+        str(value)
+        for key, value in metadata.items()
+        if value is not None and str(key).strip().lower() in _METADATA_KEYS_TO_INSPECT
+    ]
+    searchable_text = "\n".join(inspected_values).lower()
 
     for tool in EDITING_SOFTWARE_SIGNATURES:
-        if tool in searchable_text:
+        pattern = r"\b" + re.escape(tool) + r"\b"
+        if re.search(pattern, searchable_text, flags=re.IGNORECASE):
             detected_tools.append(tool)
 
     has_editing_software = bool(len(detected_tools) > 0)

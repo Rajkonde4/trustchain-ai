@@ -13,10 +13,19 @@ export default function Verify() {
     const fetchVerification = async () => {
       try {
         const res = await fetch(`${API_URL}/verify/${id}`)
+        if (!res.ok) {
+          setReport({
+            message: "This verification link is invalid or has expired.",
+          })
+          return
+        }
         const data = await res.json()
         setReport(data)
       } catch (error) {
         console.error("Verification fetch error:", error)
+        setReport({
+          message: "This verification link is invalid or has expired.",
+        })
       } finally {
         setLoading(false)
       }
@@ -41,7 +50,7 @@ export default function Verify() {
       <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center gap-4">
         <div className="w-10 h-10 border-4 border-slate-200 border-t-slate-900 rounded-full animate-spin" />
         <p className="text-sm font-medium text-slate-600">
-          Verifying TrustChain AI record...
+          Checking TrustChain AI record...
         </p>
       </div>
     )
@@ -84,8 +93,8 @@ export default function Verify() {
     Low: {
       badge: "bg-emerald-50 text-emerald-700 border border-emerald-200",
       text: "text-emerald-600",
-      title: "Checks Passed",
-      subtitle: "Automated format, OCR, and visual checks passed with low risk.",
+      title: "Low risk (no heuristic fired)",
+      subtitle: "Automated format, OCR, and visual checks recorded no issues.",
     },
     Medium: {
       badge: "bg-amber-50 text-amber-700 border border-amber-200",
@@ -133,15 +142,6 @@ export default function Verify() {
                 {currentRisk.subtitle}
               </p>
             </div>
-
-            <div className="text-left sm:text-right shrink-0">
-              <p className="text-xs font-medium uppercase tracking-wide text-slate-400">
-                Confidence Score
-              </p>
-              <p className="text-3xl font-bold text-blue-600 mt-1">
-                {report.confidence_score}%
-              </p>
-            </div>
           </div>
 
           {/* METRIC GRID */}
@@ -166,7 +166,7 @@ export default function Verify() {
 
             <div className="bg-slate-50 border border-slate-100 rounded-xl p-4">
               <p className="text-xs font-medium uppercase tracking-wide text-slate-400">
-                Fraud Risk
+                Risk Level
               </p>
               <p className={`text-base font-semibold mt-1.5 ${currentRisk.text}`}>
                 {report.fraud_risk}
@@ -194,10 +194,9 @@ export default function Verify() {
 
           {/* DISCLAIMER */}
           <p className="text-xs text-slate-400 mt-8 pt-6 border-t border-slate-100 leading-relaxed">
-            This record confirms the document hash and automated OCR, vision, and
-            forensic analysis stored in TrustChain AI. Automated checks assist
-            human review and do not constitute official government issuer
-            verification.
+            This record shows the document hash and automated OCR, vision, and
+            forensic checks stored in TrustChain AI. Automated checks do not
+            confirm authenticity or official issuer status.
           </p>
         </div>
       </main>

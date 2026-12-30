@@ -1,16 +1,26 @@
+from contextlib import asynccontextmanager
 import os
+
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.config.settings import validate_runtime_settings
 from app.database.mongodb import reports_collection, users_collection
 from app.routes import auth_routes, report_routes, upload_routes
 from app.utils.exception_handler import global_exception_handler
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    validate_runtime_settings(require_mongo=True)
+    yield
+
 
 # =========================
 # FASTAPI APP
 # =========================
 
-app = FastAPI(title="TrustChain AI Backend")
+app = FastAPI(title="TrustChain AI Backend", lifespan=lifespan)
 
 app.add_exception_handler(Exception, global_exception_handler)
 
