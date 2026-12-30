@@ -58,10 +58,9 @@ from app.services.vision_analysis_service import (
     detect_text_regions,
 )
 from app.utils.file_signatures import detect_file_signature
+from app.utils.rate_limit import check_rate_limit
 from app.utils.response_handler import error_response, success_response
 from app.utils.validators import validate_file_size, validate_file_type
-
-from app.utils.rate_limit import check_rate_limit
 
 UPLOAD_RATE_LIMIT = int(os.getenv("UPLOAD_RATE_LIMIT", "30"))
 UPLOAD_RATE_WINDOW = int(os.getenv("UPLOAD_RATE_WINDOW_SECONDS", "3600"))
@@ -344,7 +343,8 @@ async def upload_file(
     document_hash = hashlib.sha256(contents).hexdigest()
     safe_filename = _sanitize_filename(file.filename)
 
-    name = extract_name(extracted_text)
+    document_category = classify_document(extracted_text)
+    name = extract_name(extracted_text, category=document_category)
     pan_number = extract_pan_number(extracted_text)
     aadhaar_number = extract_aadhaar_number(extracted_text)
     dob = extract_dob(extracted_text)
@@ -352,7 +352,6 @@ async def upload_file(
     total_amount = extract_total_amount(extracted_text)
     subtotal = extract_subtotal(extracted_text)
     tax_amount = extract_tax_amount(extracted_text)
-    document_category = classify_document(extracted_text)
 
     analysis_source_type = (
         "text_pdf" if pdf_classification in {"text_pdf", "mixed_pdf"} else "image_or_scan"
