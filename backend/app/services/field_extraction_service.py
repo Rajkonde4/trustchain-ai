@@ -82,54 +82,96 @@ def extract_total_amount(text: str) -> str:
     return "Not Found"
 
 
+_BLOCKED_NAME_HEADERS = {
+    "INCOME TAX DEPARTMENT",
+    "PERMANENT ACCOUNT NUMBER",
+    "GOVERNMENT OF INDIA",
+    "GOVT. OF INDIA",
+    "TAX INVOICE",
+    "BILL TO",
+    "TOTAL",
+    "INVOICE",
+}
+
+_BLOCKED_NAME_TOKENS_RE = re.compile(
+    r"\b(?:GOVT\.?|GOVERNMENT|INCOME\s+TAX|DEPARTMENT|INDIA|INVOICE|PERMANENT\s+ACCOUNT\s+NUMBER)\b",
+    re.IGNORECASE,
+)
+
+_PAN_NAME_RE = re.compile(r"^[A-Za-z .]{2,40}$")
+_AADHAAR_NAME_RE = re.compile(r"^[A-Za-z ]{2,40}$")
+_DOB_LINE_RE = re.compile(r"\b(?:DOB|DATE\s+OF\s+BIRTH|YEAR\s+OF\s+BIRTH|YOB)\b", re.IGNORECASE)
+_FATHER_LABEL_RE = re.compile(r"^(?:FATHER'?S?\s+NAME|FATHER)\s*:?$", re.IGNORECASE)
+_NAME_LABEL_RE = re.compile(r"^NAME\s*:?$", re.IGNORECASE)
+_NAME_INLINE_RE = re.compile(r"^NAME\s*[:\-]\s*(.+)$", re.IGNORECASE)
+
+
+def _clean_candidate_name(raw: str | None) -> str | None:
+    if not raw:
+        return None
+    cleaned = re.sub(r"^NAME\s*[:\-]\s*", "", str(raw).strip(), flags=re.IGNORECASE)
+    cleaned = " ".join(cleaned.split()).strip(" .:-")
+    if not cleaned:
+        return None
+    upper = cleaned.upper()
+    if upper in _BLOCKED_NAME_HEADERS or _BLOCKED_NAME_TOKENS_RE.search(upper):
+        return None
+    return cleaned
+
+
+def _is_valid_name_words(candidate: str, *, allow_dots: bool) -> bool:
+    pattern = _PAN_NAME_RE if allow_dots else _AADHAAR_NAME_RE
+    if not pattern.match(candidate):
+        return False
+    words = candidate.split()
+    if not (2 <= len(words) <= 4):
+        return False
+    return all(any(ch.isalpha() for ch in w) for w in words)
+
+
 # =========================
 # EXTRACT NAME
 # =========================
 
-def extract_name(text: str) -> str:
+def extract_name(text: str, category: str | None = None) -> str:
     if not text:
-        return "Not Extracted"
+        return "Not Found"
 
-    blocked_headers = {
-        "INCOME TAX DEPARTMENT",
-        "PERMANENT ACCOUNT NUMBER",
-        "GOVERNMENT OF INDIA",
-        "TAX INVOICE",
-    }
-    blocked_prefixes = (
-        "VID",
-        "UID",
-        "ENROLMENT",
-        "ENROLLMENT",
-        "AADHAAR",
-        "AADHAR",
-        "PAN",
-        "DOB",
-        "YOB",
-        "INVOICE",
-        "TOTAL",
-    )
+    normalized_category = (category or "").strip().lower()
+    lines = [" ".join(raw.strip().split()) for raw in text.splitlines()]
+    lines = [line for line in lines if line]
 
-    for raw_line in text.splitlines():
-        line = " ".join(raw_line.strip().split())
-        if not line:
-            continue
-        upper = line.upper()
-        if upper in blocked_headers:
-            continue
-        if re.match(rf"^(?:{'|'.join(blocked_prefixes)})\b\s*[:\-]?", upper):
-            continue
+    if normalized_category == "pan card":
+        for idx, line in enumerate(lines):
+            inline_match = _NAME_INLINE_RE.match(line)
+            if inline_match:
+                candidate = _clean_candidate_name(inline_match.group(1))
+                if candidate and _is_valid_name_words(candidate, allow_dots=True):
+                    return candidate
 
-        digits = sum(ch.isdigit() for ch in line)
-        letters = sum(ch.isalpha() for ch in line)
-        if letters == 0 or digits > letters * 0.4:
-            continue
+            if _NAME_LABEL_RE.match(line):
+                if idx > 0 and _FATHER_LABEL_RE.match(lines[idx - 1]):
+                    continue
+                if idx + 1 < len(lines):
+                    next_line = lines[idx + 1]
+                    if _FATHER_LABEL_RE.match(next_line):
+                        continue
+                    candidate = _clean_candidate_name(next_line)
+                    if candidate and _is_valid_name_words(candidate, allow_dots=True):
+                        return candidate
+        return "Not Found"
 
-        words = line.split()
-        if len(words) >= 2 and line.isupper() and len(line) < 40:
-            return line
+    if normalized_category == "aadhaar card":
+        for idx, line in enumerate(lines):
+            if _DOB_LINE_RE.search(line):
+                for prev_idx in range(idx - 1, -1, -1):
+                    candidate = _clean_candidate_name(lines[prev_idx])
+                    if candidate and _is_valid_name_words(candidate, allow_dots=False):
+                        return candidate
+                break
+        return "Not Found"
 
-    return "Not Extracted"
+    return "Not Found"
 
 def _parse_amount(raw: str) -> float | None:
     cleaned = raw.replace(",", "").strip()
