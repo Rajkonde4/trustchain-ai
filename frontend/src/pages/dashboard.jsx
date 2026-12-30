@@ -324,9 +324,9 @@ export default function Dashboard() {
                 </div>
 
                 <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm">
-                  <p className="text-sm font-medium text-slate-500">Checks Passed</p>
+                  <p className="text-sm font-medium text-slate-500">Low risk (no heuristic fired)</p>
                   <p className="text-3xl font-bold text-emerald-600 mt-3">{verifiedDocuments}</p>
-                  <p className="text-xs text-slate-400 mt-2">Low risk documents</p>
+                  <p className="text-xs text-slate-400 mt-2">Low-risk results</p>
                 </div>
 
                 <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm">
@@ -336,7 +336,7 @@ export default function Dashboard() {
                 </div>
 
                 <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm">
-                  <p className="text-sm font-medium text-slate-500">Pass Rate</p>
+                  <p className="text-sm font-medium text-slate-500">Low-risk rate</p>
                   <p className="text-3xl font-bold text-blue-600 mt-3">{passRate}%</p>
                   <p className="text-xs text-slate-400 mt-2">Low risk share of total</p>
                 </div>

@@ -197,7 +197,7 @@ def generate_pdf_report(
             "Fraud Risk",
             Paragraph(f"<b><font color='{risk_hex}'>{_safe(fraud_risk)}</font></b>", cell_style),
         ],
-        ["Confidence Score", Paragraph(f"{_safe(confidence_score, '0')}%", cell_style)],
+        ["Heuristic Score", Paragraph(f"{_safe(confidence_score, '0')}%", cell_style)],
         ["SHA-256 Document Hash", Paragraph(_safe(document_hash), cell_style)],
     ]
     elements.append(_styled_table(summary_data, [160, 360]))
@@ -212,7 +212,7 @@ def generate_pdf_report(
         ["Field", "Extracted Value"],
         ["Name", Paragraph(_safe(name), cell_style)],
         ["PAN Number", Paragraph(_safe(pan_number), cell_style)],
-        ["Aadhaar Number", Paragraph(_mask_aadhaar(aadhaar_number), cell_style)],
+        ["ID Reference", Paragraph(_mask_aadhaar(aadhaar_number), cell_style)],
         ["Date of Birth", Paragraph(_safe(dob), cell_style)],
         ["Invoice Number", Paragraph(_safe(invoice_number), cell_style)],
         ["Total Amount", Paragraph(_safe(total_amount), cell_style)],
