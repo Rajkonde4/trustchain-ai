@@ -1,7 +1,9 @@
 import asyncio
 import hashlib
 import io
+import logging
 import os
+import re
 import secrets
 from datetime import datetime, timezone
 from pathlib import PurePosixPath, PureWindowsPath
@@ -60,6 +62,7 @@ from app.utils.response_handler import error_response, success_response
 from app.utils.validators import validate_file_size, validate_file_type
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 reports_collection = None
 
 STAGE_TIMEOUT_SECONDS = float(os.getenv("UPLOAD_STAGE_TIMEOUT_SECONDS", "60"))
@@ -72,6 +75,7 @@ _METADATA_ALLOWLIST = (
     "producer",
     "creator",
 )
+_UNSAFE_FILENAME_CHARS_RE = re.compile(r'[\x00-\x1f<>:"\'/\\|?*]')
 
 
 def _get_reports_collection():
@@ -87,7 +91,11 @@ def _sanitize_filename(filename: str | None) -> str:
     raw = (filename or "upload").strip()
     win_name = PureWindowsPath(raw).name
     posix_name = PurePosixPath(win_name).name.strip()
-    return posix_name or "upload"
+    cleaned = _UNSAFE_FILENAME_CHARS_RE.sub("", posix_name)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    if not cleaned or cleaned in {".", ".."}:
+        return "upload"
+    return cleaned[:120]
 
 
 def _allowlist_metadata(metadata: dict | None) -> dict:
@@ -149,14 +157,26 @@ def _validate_image_budget(data: bytes) -> None:
 
 
 def _validate_pdf_page_count(data: bytes) -> None:
-    try:
-        import fitz
+    import sys
 
-        with fitz.open(stream=data, filetype="pdf") as doc:
+    doc_mod = sys.modules.get("fitz")
+    if doc_mod is None:
+        try:
+            import fitz as doc_mod
+        except ImportError:
+            try:
+                import pymupdf as doc_mod
+            except ImportError:
+                return
+
+    try:
+        with doc_mod.open(stream=data, filetype="pdf") as doc:
             if doc.page_count > MAX_PDF_PAGES:
                 raise ValueError("PDF exceeds maximum page count")
-    except ImportError:
-        return
+    except ValueError:
+        raise
+    except Exception as exc:
+        raise RuntimeError("Unable to inspect PDF page count") from exc
 
 
 def _run_vision_suite(payload: bytes) -> dict:
@@ -223,8 +243,12 @@ async def upload_file(
             vision_bytes = contents
     except asyncio.TimeoutError:
         return error_response("Document parsing timed out")
-    except ValueError:
-        return error_response("Unable to parse document content")
+    except (ValueError, RuntimeError) as exc:
+        logger.warning("Document parsing failed: %s", exc.__class__.__name__)
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Unable to parse document content",
+        ) from exc
 
     pdf_classification = _classify_pdf_source(detected_mime, extracted_text, metadata)
     metadata = dict(metadata or {})

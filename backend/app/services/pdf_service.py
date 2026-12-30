@@ -1,6 +1,7 @@
 import os
 from datetime import datetime, timezone
 from pathlib import Path
+from xml.sax.saxutils import escape
 import qrcode
 
 from reportlab.lib import colors
@@ -27,6 +28,10 @@ def _safe(value, default="Not Found"):
     if value is None or str(value).strip() == "":
         return default
     return str(value)
+
+
+def _esc(value, default="Not Found"):
+    return escape(_safe(value, default))
 
 
 def _fmt_metric(value, default="N/A"):
@@ -164,7 +169,7 @@ def generate_pdf_report(
     elements.append(Paragraph("TrustChain AI Verification Report", title_style))
     elements.append(
         Paragraph(
-            f"Report ID: {_safe(report_id)} &nbsp;|&nbsp; Generated: {generated_at}",
+            f"Report ID: {_esc(report_id)} &nbsp;|&nbsp; Generated: {escape(generated_at)}",
             subtitle_style,
         )
     )
@@ -176,15 +181,15 @@ def generate_pdf_report(
 
     summary_data = [
         ["Field", "Value"],
-        ["Filename", Paragraph(_safe(filename), cell_style)],
-        ["Document Category", Paragraph(_safe(document_category), cell_style)],
-        ["Verification Status", Paragraph(f"<b>{_safe(verification_status)}</b>", cell_style)],
+        ["Filename", Paragraph(_esc(filename), cell_style)],
+        ["Document Category", Paragraph(_esc(document_category), cell_style)],
+        ["Verification Status", Paragraph(f"<b>{_esc(verification_status)}</b>", cell_style)],
         [
             "Fraud Risk",
-            Paragraph(f"<b><font color='{risk_hex}'>{_safe(fraud_risk)}</font></b>", cell_style),
+            Paragraph(f"<b><font color='{risk_hex}'>{_esc(fraud_risk)}</font></b>", cell_style),
         ],
-        ["Heuristic Score", Paragraph(f"{_safe(confidence_score, '0')}%", cell_style)],
-        ["SHA-256 Document Hash", Paragraph(_safe(document_hash), cell_style)],
+        ["Heuristic Score", Paragraph(f"{_esc(confidence_score, '0')}%", cell_style)],
+        ["SHA-256 Document Hash", Paragraph(_esc(document_hash), cell_style)],
     ]
     elements.append(_styled_table(summary_data, [160, 360]))
 
@@ -192,12 +197,12 @@ def generate_pdf_report(
 
     fields_data = [
         ["Field", "Extracted Value"],
-        ["Name", Paragraph(_safe(name), cell_style)],
-        ["PAN Number", Paragraph(_safe(mask_pan(pan_number)), cell_style)],
-        ["ID Reference", Paragraph(_safe(mask_aadhaar(aadhaar_number)), cell_style)],
-        ["Date of Birth", Paragraph(_safe(mask_dob(dob)), cell_style)],
-        ["Invoice Number", Paragraph(_safe(invoice_number), cell_style)],
-        ["Total Amount", Paragraph(_safe(total_amount), cell_style)],
+        ["Name", Paragraph(_esc(name), cell_style)],
+        ["PAN Number", Paragraph(_esc(mask_pan(pan_number)), cell_style)],
+        ["ID Reference", Paragraph(_esc(mask_aadhaar(aadhaar_number)), cell_style)],
+        ["Date of Birth", Paragraph(_esc(mask_dob(dob)), cell_style)],
+        ["Invoice Number", Paragraph(_esc(invoice_number), cell_style)],
+        ["Total Amount", Paragraph(_esc(total_amount), cell_style)],
     ]
     elements.append(_styled_table(fields_data, [160, 360]))
 
@@ -217,46 +222,47 @@ def generate_pdf_report(
             ["Check", "Metric / Result", "Assessment"],
             [
                 "Blur Detection",
-                Paragraph(f"Score: {_fmt_metric(blur.get('blur_score'))}", cell_style),
-                Paragraph(_safe(blur.get("reason"), "N/A"), cell_style),
+                Paragraph(f"Score: {escape(_fmt_metric(blur.get('blur_score')))}", cell_style),
+                Paragraph(_esc(blur.get("reason"), "N/A"), cell_style),
             ],
             [
                 "Document Contour",
                 "Detected" if contour.get("document_detected") else "Not Detected",
-                Paragraph(_safe(contour.get("reason"), "N/A"), cell_style),
+                Paragraph(_esc(contour.get("reason"), "N/A"), cell_style),
             ],
             [
                 "Screenshot Heuristic",
                 "Flagged" if screenshot.get("is_screenshot") else "Normal",
-                Paragraph(_safe(screenshot.get("reason"), "N/A"), cell_style),
+                Paragraph(_esc(screenshot.get("reason"), "N/A"), cell_style),
             ],
             [
                 "Brightness",
-                Paragraph(f"Score: {_fmt_metric(brightness.get('brightness_score'))}", cell_style),
-                Paragraph(_safe(brightness.get("reason"), "N/A"), cell_style),
+                Paragraph(f"Score: {escape(_fmt_metric(brightness.get('brightness_score')))}", cell_style),
+                Paragraph(_esc(brightness.get("reason"), "N/A"), cell_style),
             ],
             [
                 "Edge Density",
-                Paragraph(f"Score: {_fmt_metric(edge.get('edge_score'))}", cell_style),
-                Paragraph(_safe(edge.get("reason"), "N/A"), cell_style),
+                Paragraph(f"Score: {escape(_fmt_metric(edge.get('edge_score')))}", cell_style),
+                Paragraph(_esc(edge.get("reason"), "N/A"), cell_style),
             ],
             [
                 "Text Regions",
-                Paragraph(f"Count: {text_reg.get('region_count', 0)}", cell_style),
-                Paragraph(_safe(text_reg.get("reason"), "N/A"), cell_style),
+                Paragraph(f"Count: {_esc(text_reg.get('region_count'), '0')}", cell_style),
+                Paragraph(_esc(text_reg.get("reason"), "N/A"), cell_style),
             ],
             [
                 "Crop Dimensions",
                 "Suspicious" if crop.get("suspicious_crop") else "Acceptable",
-                Paragraph(_safe(crop.get("reason"), "N/A"), cell_style),
+                Paragraph(_esc(crop.get("reason"), "N/A"), cell_style),
             ],
             [
                 "JPEG Compression",
                 Paragraph(
-                    f"Blockiness: {_fmt_metric(comp.get('blockiness_ratio'))} | Q: {_fmt_metric(comp.get('quantization_mean'))}",
+                    f"Blockiness: {escape(_fmt_metric(comp.get('blockiness_ratio')))} | "
+                    f"Q: {escape(_fmt_metric(comp.get('quantization_mean')))}",
                     cell_style,
                 ),
-                Paragraph(_safe(comp.get("reason"), "N/A"), cell_style),
+                Paragraph(_esc(comp.get("reason"), "N/A"), cell_style),
             ],
         ]
         elements.append(_styled_table(vision_data, [120, 155, 245]))
@@ -267,11 +273,11 @@ def generate_pdf_report(
         ela = tampering_analysis.get("ela_analysis", {})
         meta = tampering_analysis.get("metadata_forensics", {})
 
-        detected_tools = ", ".join(meta.get("detected_tools", [])) or "None"
+        detected_tools = escape(", ".join(meta.get("detected_tools", [])) or "None")
         ela_indicators = (
-            f"Mean: {_fmt_metric(ela.get('ela_mean'))}<br/>"
-            f"Max: {_fmt_metric(ela.get('ela_max'))}<br/>"
-            f"Hotspots: {_fmt_metric(ela.get('hotspot_ratio'))}"
+            f"Mean: {escape(_fmt_metric(ela.get('ela_mean')))}<br/>"
+            f"Max: {escape(_fmt_metric(ela.get('ela_max')))}<br/>"
+            f"Hotspots: {escape(_fmt_metric(ela.get('hotspot_ratio')))}"
         )
         meta_indicators = (
             f"Tools: {detected_tools}<br/>"
@@ -283,12 +289,12 @@ def generate_pdf_report(
             [
                 Paragraph("Error Level Analysis (ELA)", cell_style),
                 Paragraph(ela_indicators, cell_style),
-                Paragraph(_safe(ela.get("reason"), "N/A"), cell_style),
+                Paragraph(_esc(ela.get("reason"), "N/A"), cell_style),
             ],
             [
                 Paragraph("Metadata Forensics", cell_style),
                 Paragraph(meta_indicators, cell_style),
-                Paragraph(_safe(meta.get("reason"), "N/A"), cell_style),
+                Paragraph(_esc(meta.get("reason"), "N/A"), cell_style),
             ],
         ]
         elements.append(_styled_table(tampering_data, [130, 165, 225]))
@@ -297,7 +303,7 @@ def generate_pdf_report(
 
     reasons_list = fraud_reasons or ["No issues flagged."]
     for reason in reasons_list:
-        elements.append(Paragraph(f"&bull; {_safe(reason)}", cell_style))
+        elements.append(Paragraph(f"&bull; {_esc(reason)}", cell_style))
         elements.append(Spacer(1, 3))
 
     elements.append(Paragraph("6. Online Verification", section_style))
@@ -308,7 +314,7 @@ def generate_pdf_report(
             [
                 qr_image,
                 Paragraph(
-                    f"<b>Verify this report online:</b><br/>{_safe(verification_url)}<br/><br/>"
+                    f"<b>Verify this report online:</b><br/>{_esc(verification_url)}<br/><br/>"
                     "<i>Note: Automated OCR, vision, and forensic heuristics assist human review "
                     "and do not constitute official government issuer verification.</i>",
                     disclaimer_style,
