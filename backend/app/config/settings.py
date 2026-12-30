@@ -4,6 +4,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 SECRET_KEY = os.getenv("SECRET_KEY", "dev-insecure-secret-change-me")
+PII_HASH_KEY = os.getenv("PII_HASH_KEY", "")
 ALGORITHM = os.getenv("ALGORITHM", "HS256")
 MONGO_URI = os.getenv("MONGO_URI", "")
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173")

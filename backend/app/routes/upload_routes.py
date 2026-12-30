@@ -28,6 +28,12 @@ from app.services.field_extraction_service import (
 )
 from app.services.fraud_detection_service import analyze_document
 from app.services.image_analysis_service import analyze_image_quality
+from app.services.masking_service import (
+    keyed_hash,
+    mask_aadhaar,
+    mask_dob,
+    mask_pan,
+)
 from app.services.ocr_service import (
     extract_text_from_image,
     extract_text_from_pdf,
@@ -55,6 +61,14 @@ router = APIRouter()
 reports_collection = None
 
 STAGE_TIMEOUT_SECONDS = float(os.getenv("UPLOAD_STAGE_TIMEOUT_SECONDS", "60"))
+_METADATA_ALLOWLIST = (
+    "source_type",
+    "pages",
+    "text_pages",
+    "ocr_pages",
+    "producer",
+    "creator",
+)
 
 
 def _get_reports_collection():
@@ -71,6 +85,11 @@ def _sanitize_filename(filename: str | None) -> str:
     win_name = PureWindowsPath(raw).name
     posix_name = PurePosixPath(win_name).name.strip()
     return posix_name or "upload"
+
+
+def _allowlist_metadata(metadata: dict | None) -> dict:
+    src = metadata or {}
+    return {key: src[key] for key in _METADATA_ALLOWLIST if key in src}
 
 
 async def _read_upload_with_cap(file: UploadFile, max_bytes: int) -> bytes:
@@ -282,9 +301,10 @@ async def upload_file(
     verification_token = secrets.token_urlsafe(24)
     verification_url = f"{FRONTEND_URL}/verify/{verification_token}"
     created_at = datetime.now(timezone.utc)
+    relative_pdf_name = f"report_{report_id}.pdf"
 
     try:
-        pdf_file = await asyncio.wait_for(
+        await asyncio.wait_for(
             asyncio.to_thread(
                 generate_pdf_report,
                 report_id=report_id,
@@ -311,6 +331,7 @@ async def upload_file(
     except asyncio.TimeoutError:
         return error_response("PDF generation timed out")
 
+    raw_text = extracted_text or ""
     report_doc = {
         "_id": ObjectId(report_id),
         "filename": safe_filename,
@@ -320,17 +341,20 @@ async def upload_file(
         "confidence_score": analysis["confidence_score"],
         "document_hash": document_hash,
         "verification_token": verification_token,
-        "pdf_report": pdf_file,
-        "extracted_text": extracted_text,
-        "metadata": metadata,
+        "pdf_report": relative_pdf_name,
+        "has_extracted_text": bool(raw_text.strip()),
+        "extracted_text_length": len(raw_text),
+        "metadata": _allowlist_metadata(metadata),
         "vision_analysis": vision_analysis,
         "tampering_analysis": tampering_analysis,
         "verification_url": verification_url,
         "user_email": normalized_user_email,
         "name": name,
-        "pan_number": pan_number,
-        "aadhaar_number": aadhaar_number,
-        "dob": dob,
+        "pan_masked": mask_pan(pan_number),
+        "pan_hash": keyed_hash(pan_number),
+        "aadhaar_masked": mask_aadhaar(aadhaar_number),
+        "aadhaar_hash": keyed_hash(aadhaar_number),
+        "dob_masked": mask_dob(dob),
         "invoice_number": invoice_number,
         "total_amount": total_amount,
         "quality_issues": analysis.get("quality_issues", []),

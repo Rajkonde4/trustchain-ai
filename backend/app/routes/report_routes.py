@@ -25,9 +25,13 @@ REPORTS_DIR = Path(os.getenv("REPORTS_DIR", str(BASE_DIR / "reports"))).resolve(
 
 def _safe_report_path(report_id: str, stored_path: str | None) -> Path:
     reports_root = Path(REPORTS_DIR).resolve()
-    raw_candidate = (
-        Path(stored_path) if stored_path else (reports_root / f"report_{report_id}.pdf")
-    )
+    if stored_path:
+        candidate_raw = Path(stored_path)
+        raw_candidate = (
+            candidate_raw if candidate_raw.is_absolute() else (reports_root / candidate_raw)
+        )
+    else:
+        raw_candidate = reports_root / f"report_{report_id}.pdf"
     candidate = raw_candidate.resolve()
     try:
         candidate.relative_to(reports_root)
@@ -49,11 +53,18 @@ def _get_reports_collection():
 
 
 def _build_masked_fields(report: dict) -> dict[str, str | None]:
+    pan_src = report.get("pan_masked") if report.get("pan_masked") is not None else report.get("pan_number")
+    aadhaar_src = (
+        report.get("aadhaar_masked")
+        if report.get("aadhaar_masked") is not None
+        else report.get("aadhaar_number")
+    )
+    dob_src = report.get("dob_masked") if report.get("dob_masked") is not None else report.get("dob")
     return {
         "name": report.get("name"),
-        "pan_number": mask_pan(report.get("pan_number")),
-        "aadhaar_number": mask_aadhaar(report.get("aadhaar_number")),
-        "dob": mask_dob(report.get("dob")),
+        "pan_number": mask_pan(pan_src),
+        "aadhaar_number": mask_aadhaar(aadhaar_src),
+        "dob": mask_dob(dob_src),
         "invoice_number": report.get("invoice_number"),
         "total_amount": report.get("total_amount"),
     }
@@ -84,6 +95,12 @@ def get_single_report(
         or analysis.get("reasons")
         or []
     )
+    if "has_extracted_text" in report:
+        has_text = bool(report.get("has_extracted_text"))
+    elif "extracted_text_length" in report:
+        has_text = int(report.get("extracted_text_length") or 0) > 0
+    else:
+        has_text = bool(report.get("extracted_text"))
 
     return ReportDetailResponse(
         _id=str(report["_id"]),
@@ -98,7 +115,7 @@ def get_single_report(
         extracted_fields=_build_masked_fields(report),
         quality_issues=report.get("quality_issues") or analysis.get("quality_issues") or [],
         reasons=reasons,
-        has_extracted_text=bool(report.get("extracted_text")),
+        has_extracted_text=has_text,
     )
 
 
