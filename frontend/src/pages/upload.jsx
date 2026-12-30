@@ -12,10 +12,6 @@ export default function Upload() {
   const [errorMessage, setErrorMessage] = useState("")
   const fileInputRef = useRef(null)
 
-  // =========================
-  // PROTECTED PAGE
-  // =========================
-
   useEffect(() => {
     const token =
       localStorage.getItem("token") || localStorage.getItem("access_token")
@@ -23,10 +19,6 @@ export default function Upload() {
       navigate("/login")
     }
   }, [navigate])
-
-  // =========================
-  // UPLOAD FUNCTION
-  // =========================
 
   const uploadDocument = async (file) => {
     if (!file) return
@@ -68,20 +60,29 @@ export default function Upload() {
         body: formData,
       })
 
-      const data = await response.json()
+      let data = {}
+      try {
+        data = await response.json()
+      } catch {
+        data = {}
+      }
 
-      if (!data.success) {
+      const detailText = typeof data.detail === "string" ? data.detail : ""
+      const message = detailText || data.message || "Document upload failed."
+
+      if (!response.ok || !data.success) {
         if (
-          data.message === "Unauthorized" ||
-          data.message === "Invalid Token"
+          response.status === 401 ||
+          message === "Unauthorized" ||
+          message === "Invalid Token"
         ) {
-          localStorage.clear()
+          localStorage.removeItem("token")
+          localStorage.removeItem("access_token")
           navigate("/login")
           return
         }
 
-        setErrorMessage(data.message || "Document upload failed.")
-        setIsUploading(false)
+        setErrorMessage(message)
         return
       }
 
@@ -93,10 +94,6 @@ export default function Upload() {
       setIsUploading(false)
     }
   }
-
-  // =========================
-  // EVENT HANDLERS
-  // =========================
 
   const handleFileChange = (event) => {
     const file = event.target.files?.[0]
@@ -138,7 +135,6 @@ export default function Upload() {
       <Navbar />
 
       <main className="max-w-4xl mx-auto px-6 py-12">
-        {/* HEADER */}
         <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 pb-8 border-b border-slate-200/80">
           <div>
             <button
@@ -159,7 +155,6 @@ export default function Upload() {
           </span>
         </div>
 
-        {/* ERROR BANNER */}
         {errorMessage && (
           <div className="mt-6 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl px-4 py-3 text-sm font-medium flex items-center justify-between gap-4">
             <span>{errorMessage}</span>
@@ -172,7 +167,6 @@ export default function Upload() {
           </div>
         )}
 
-        {/* DROPZONE CARD */}
         <div className="mt-8">
           <div
             onDragOver={handleDragOver}
@@ -252,7 +246,6 @@ export default function Upload() {
           </div>
         </div>
 
-        {/* PIPELINE OVERVIEW */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-8">
           <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm">
             <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">
