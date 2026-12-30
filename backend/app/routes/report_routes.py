@@ -78,6 +78,12 @@ def get_single_report(
         raise HTTPException(status_code=404, detail="Report not found")
 
     analysis = report.get("analysis") if isinstance(report.get("analysis"), dict) else {}
+    reasons = (
+        report.get("fraud_reasons")
+        or report.get("reasons")
+        or analysis.get("reasons")
+        or []
+    )
 
     return ReportDetailResponse(
         _id=str(report["_id"]),
@@ -91,7 +97,7 @@ def get_single_report(
         created_at=report.get("created_at"),
         extracted_fields=_build_masked_fields(report),
         quality_issues=report.get("quality_issues") or analysis.get("quality_issues") or [],
-        reasons=report.get("reasons") or analysis.get("reasons") or [],
+        reasons=reasons,
         has_extracted_text=bool(report.get("extracted_text")),
     )
 
