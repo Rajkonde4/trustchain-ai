@@ -1,5 +1,3 @@
-from unittest import result
-
 from app.services.fraud_detection_service import analyze_document
 
 
@@ -41,10 +39,10 @@ def test_text_pdf_skips_contour_and_ela_risk():
 
 def test_capture_heuristics_do_not_inflate_fraud_risk():
     result = analyze_document(
-        extracted_text="INCOME TAX DEPARTMENT ABCDE1234F 04/08/2005 RAJ KONDE",
+        extracted_text="INCOME TAX DEPARTMENT ABCPE1234F 04/08/2005 RAJ KONDE",
         metadata={},
         document_category="PAN Card",
-        pan_number="ABCDE1234F",
+        pan_number="ABCPE1234F",
         name="RAJ KONDE",
         dob="04/08/2005",
         vision_analysis={
@@ -60,20 +58,20 @@ def test_capture_heuristics_do_not_inflate_fraud_risk():
 
 
 def test_whole_word_matching_avoids_contestant_false_positive():
-   result = analyze_document(
-            extracted_text="INCOME TAX DEPARTMENT ABCPE1234F 04/08/2005 RAJ KONDE",
-            metadata={},
-            document_category="PAN Card",
-            pan_number="ABCPE1234F",
-            name="RAJ KONDE",
-            dob="04/08/2005",
-            vision_analysis={
-                "contour_analysis": {"document_detected": False},
-                "screenshot_analysis": {"is_screenshot": True},
-                "crop_analysis": {"suspicious_crop": True},
-            },
-            source_type="image_or_scan",
-        )
+    result = analyze_document(
+        extracted_text="CONTESTANT RECORD ABCPE1234F 04/08/2005 RAJ KONDE",
+        metadata={},
+        document_category="PAN Card",
+        pan_number="ABCPE1234F",
+        name="RAJ KONDE",
+        dob="04/08/2005",
+        vision_analysis={
+            "contour_analysis": {"document_detected": False},
+            "screenshot_analysis": {"is_screenshot": True},
+            "crop_analysis": {"suspicious_crop": True},
+        },
+        source_type="image_or_scan",
+    )
 
-assert result["risk_score"] == 0
-assert not any("placeholder" in str(r).lower() for r in result["reasons"])
+    assert result["risk_score"] == 0
+    assert not any("placeholder" in str(r).lower() for r in result["reasons"])
