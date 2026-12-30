@@ -29,6 +29,14 @@ def _safe(value, default="Not Found"):
     return str(value)
 
 
+def _fmt_metric(value, default="N/A"):
+    if value is None or value == "":
+        return default
+    if isinstance(value, float):
+        return f"{value:.2f}"
+    return str(value)
+
+
 def _risk_color(fraud_risk):
     risk = str(fraud_risk or "").lower()
     if risk == "low":
@@ -116,17 +124,19 @@ def generate_pdf_report(
     cell_style = ParagraphStyle(
         "CellText",
         parent=styles["BodyText"],
-        fontSize=9.5,
-        leading=12,
+        fontSize=9.0,
+        leading=12.5,
         textColor=colors.HexColor("#1E293B"),
+        wordWrap="CJK",
     )
 
     disclaimer_style = ParagraphStyle(
         "Disclaimer",
         parent=styles["Normal"],
         fontSize=8.5,
-        leading=11,
+        leading=11.5,
         textColor=colors.HexColor("#64748B"),
+        wordWrap="CJK",
     )
 
     def _styled_table(data, col_widths):
@@ -142,8 +152,8 @@ def generate_pdf_report(
                 ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F8FAFC")]),
                 ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E1")),
                 ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                ("LEFTPADDING", (0, 0), (-1, -1), 8),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+                ("LEFTPADDING", (0, 0), (-1, -1), 7),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 7),
                 ("TOPPADDING", (0, 1), (-1, -1), 6),
                 ("BOTTOMPADDING", (0, 1), (-1, -1), 6),
             ])
@@ -207,7 +217,7 @@ def generate_pdf_report(
             ["Check", "Metric / Result", "Assessment"],
             [
                 "Blur Detection",
-                f"Score: {blur.get('blur_score', 'N/A')}",
+                Paragraph(f"Score: {_fmt_metric(blur.get('blur_score'))}", cell_style),
                 Paragraph(_safe(blur.get("reason"), "N/A"), cell_style),
             ],
             [
@@ -222,17 +232,17 @@ def generate_pdf_report(
             ],
             [
                 "Brightness",
-                f"Score: {brightness.get('brightness_score', 'N/A')}",
+                Paragraph(f"Score: {_fmt_metric(brightness.get('brightness_score'))}", cell_style),
                 Paragraph(_safe(brightness.get("reason"), "N/A"), cell_style),
             ],
             [
                 "Edge Density",
-                f"Score: {edge.get('edge_score', 'N/A')}",
+                Paragraph(f"Score: {_fmt_metric(edge.get('edge_score'))}", cell_style),
                 Paragraph(_safe(edge.get("reason"), "N/A"), cell_style),
             ],
             [
                 "Text Regions",
-                f"Count: {text_reg.get('region_count', 0)}",
+                Paragraph(f"Count: {text_reg.get('region_count', 0)}", cell_style),
                 Paragraph(_safe(text_reg.get("reason"), "N/A"), cell_style),
             ],
             [
@@ -242,11 +252,14 @@ def generate_pdf_report(
             ],
             [
                 "JPEG Compression",
-                f"Blockiness: {comp.get('blockiness_ratio', 'N/A')} | Q: {comp.get('quantization_mean', 'N/A')}",
+                Paragraph(
+                    f"Blockiness: {_fmt_metric(comp.get('blockiness_ratio'))} | Q: {_fmt_metric(comp.get('quantization_mean'))}",
+                    cell_style,
+                ),
                 Paragraph(_safe(comp.get("reason"), "N/A"), cell_style),
             ],
         ]
-        elements.append(_styled_table(vision_data, [120, 150, 250]))
+        elements.append(_styled_table(vision_data, [120, 155, 245]))
 
     if tampering_analysis:
         elements.append(Paragraph("4. Tampering & Metadata Forensics", section_style))
@@ -255,21 +268,30 @@ def generate_pdf_report(
         meta = tampering_analysis.get("metadata_forensics", {})
 
         detected_tools = ", ".join(meta.get("detected_tools", [])) or "None"
+        ela_indicators = (
+            f"Mean: {_fmt_metric(ela.get('ela_mean'))}<br/>"
+            f"Max: {_fmt_metric(ela.get('ela_max'))}<br/>"
+            f"Hotspots: {_fmt_metric(ela.get('hotspot_ratio'))}"
+        )
+        meta_indicators = (
+            f"Tools: {detected_tools}<br/>"
+            f"Stripped: {'Yes' if meta.get('metadata_stripped') else 'No'}"
+        )
 
         tampering_data = [
             ["Forensic Check", "Indicators", "Assessment"],
             [
-                "Error Level Analysis (ELA)",
-                f"Mean: {ela.get('ela_mean', 'N/A')} | Max: {ela.get('ela_max', 'N/A')} | Hotspots: {ela.get('hotspot_ratio', 'N/A')}",
+                Paragraph("Error Level Analysis (ELA)", cell_style),
+                Paragraph(ela_indicators, cell_style),
                 Paragraph(_safe(ela.get("reason"), "N/A"), cell_style),
             ],
             [
-                "Metadata Forensics",
-                f"Tools: {detected_tools} | Stripped: {'Yes' if meta.get('metadata_stripped') else 'No'}",
+                Paragraph("Metadata Forensics", cell_style),
+                Paragraph(meta_indicators, cell_style),
                 Paragraph(_safe(meta.get("reason"), "N/A"), cell_style),
             ],
         ]
-        elements.append(_styled_table(tampering_data, [140, 160, 220]))
+        elements.append(_styled_table(tampering_data, [130, 165, 225]))
 
     elements.append(Paragraph("5. Analysis Findings & Reasons", section_style))
 

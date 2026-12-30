@@ -96,6 +96,19 @@ def extract_name(text: str) -> str:
         "GOVERNMENT OF INDIA",
         "TAX INVOICE",
     }
+    blocked_prefixes = (
+        "VID",
+        "UID",
+        "ENROLMENT",
+        "ENROLLMENT",
+        "AADHAAR",
+        "AADHAR",
+        "PAN",
+        "DOB",
+        "YOB",
+        "INVOICE",
+        "TOTAL",
+    )
 
     for raw_line in text.splitlines():
         line = " ".join(raw_line.strip().split())
@@ -104,7 +117,16 @@ def extract_name(text: str) -> str:
         upper = line.upper()
         if upper in blocked_headers:
             continue
-        if len(line.split()) >= 2 and line.isupper() and len(line) < 40:
+        if re.match(rf"^(?:{'|'.join(blocked_prefixes)})\b\s*[:\-]?", upper):
+            continue
+
+        digits = sum(ch.isdigit() for ch in line)
+        letters = sum(ch.isalpha() for ch in line)
+        if letters == 0 or digits > letters * 0.4:
+            continue
+
+        words = line.split()
+        if len(words) >= 2 and line.isupper() and len(line) < 40:
             return line
 
     return "Not Extracted"
