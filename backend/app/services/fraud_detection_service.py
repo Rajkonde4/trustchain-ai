@@ -1,6 +1,8 @@
 import re
 from typing import Any
 
+from app.validators.india_ids import is_valid_aadhaar, is_valid_pan
+
 
 def _dedupe_preserve_order(items: list[Any]) -> list[Any]:
     seen = set()
@@ -19,6 +21,21 @@ def _is_missing(value: Any) -> bool:
         return True
     text = str(value).strip()
     return text == "" or text.lower() in {"n/a", "na", "none", "null", "not found"}
+
+
+def _parse_numeric_amount(value: Any) -> float | None:
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    text = str(value).strip()
+    if not text or text.lower() in {"n/a", "na", "none", "null", "not found"}:
+        return None
+    cleaned = re.sub(r"(?:INR|Rs\.?|₹|USD|\$|,|\s)", "", text, flags=re.IGNORECASE)
+    try:
+        return float(cleaned)
+    except ValueError:
+        return None
 
 
 def _normalize_pan(pan: str | None) -> str:
@@ -52,6 +69,8 @@ def analyze_document(
     dob: str | None = None,
     invoice_number: str | None = None,
     total_amount: Any = None,
+    subtotal: float | None = None,
+    tax_amount: float | None = None,
     blur_score: float | None = None,
     vision_analysis: dict[str, Any] | None = None,
     tampering_analysis: dict[str, Any] | None = None,
@@ -142,7 +161,7 @@ def analyze_document(
         risk_score += 30
         reasons.append("Document type could not be identified")
 
-    # 3. CATEGORY-SPECIFIC FIELD & FORMAT CHECKS
+    # 3. CATEGORY-SPECIFIC FIELD & DETERMINISTIC CHECKS
     normalized_pan = _normalize_pan(pan_number)
     normalized_aadhaar = _normalize_aadhaar(aadhaar_number)
 
@@ -150,9 +169,9 @@ def analyze_document(
         if _is_missing(normalized_pan):
             risk_score += 25
             reasons.append("PAN number missing")
-        elif not re.match(r"^[A-Z]{5}[0-9]{4}[A-Z]{1}$", normalized_pan):
+        elif not is_valid_pan(normalized_pan):
             risk_score += 25
-            reasons.append("Invalid PAN format detected")
+            reasons.append("PAN structure invalid")
 
         if _is_missing(name):
             risk_score += 10
@@ -166,9 +185,9 @@ def analyze_document(
         if _is_missing(normalized_aadhaar):
             risk_score += 25
             reasons.append("Aadhaar number missing")
-        elif not re.match(r"^\d{4}\s\d{4}\s\d{4}$", normalized_aadhaar):
+        elif not is_valid_aadhaar(normalized_aadhaar):
             risk_score += 25
-            reasons.append("Invalid Aadhaar format detected")
+            reasons.append("Aadhaar checksum invalid")
 
         if _is_missing(name):
             risk_score += 10
@@ -182,6 +201,15 @@ def analyze_document(
         if _is_missing(total_amount):
             risk_score += 15
             reasons.append("Total amount missing")
+
+        sub_val = _parse_numeric_amount(subtotal)
+        tax_val = _parse_numeric_amount(tax_amount)
+        tot_val = _parse_numeric_amount(total_amount)
+        if sub_val is not None and tax_val is not None and tot_val is not None:
+            tolerance = max(1.0, 0.005 * tot_val)
+            if abs((sub_val + tax_val) - tot_val) > tolerance:
+                risk_score += 25
+                reasons.append("Invoice total does not equal subtotal plus tax")
 
     # 4. METADATA & PLACEHOLDER CHECKS
     if meta_forensics.get("has_editing_software"):
