@@ -18,6 +18,13 @@ class _CapturingCollection:
         self.inserted.append(dict(doc))
         return doc
 
+    def update_one(self, filt, update):
+        if "$set" in update:
+            for doc in self.inserted:
+                if doc.get("_id") == filt.get("_id"):
+                    doc.update(update["$set"])
+                    break
+
     def find_one(self, query, projection=None):
         for doc in self.inserted:
             if "_id" in query and doc.get("_id") != query["_id"]:
