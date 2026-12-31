@@ -3,6 +3,8 @@ from typing import Any
 
 from app.validators.india_ids import is_valid_aadhaar, is_valid_pan
 
+ELA_HEURISTIC_REASON = "Error-level analysis shows localized difference (heuristic)"
+
 
 def _dedupe_preserve_order(items: list[Any]) -> list[Any]:
     seen = set()
@@ -211,18 +213,16 @@ def analyze_document(
                 risk_score += 25
                 reasons.append("Invoice total does not equal subtotal plus tax")
 
-    # 4. METADATA & PLACEHOLDER CHECKS
+    # 4. METADATA, ELA HEURISTIC & PLACEHOLDER CHECKS
     if meta_forensics.get("has_editing_software"):
         risk_score += 25
         reasons.append(
             meta_forensics.get("reason", "Editing software metadata detected")
         )
 
-    if not is_text_pdf and ela_info.get("suspicious_ela"):
-        quality_issues.append(
-            ela_info.get("reason", "Capture note: ELA anomaly flagged on image")
-        )
-        quality_issues = _dedupe_preserve_order(quality_issues)
+    ela_flagged = bool(not is_text_pdf and ela_info.get("suspicious_ela"))
+    if ela_flagged:
+        reasons.append(ELA_HEURISTIC_REASON)
 
     if _has_placeholder_name(name):
         risk_score += 20
@@ -248,7 +248,7 @@ def analyze_document(
     elif risk_score >= 45:
         fraud_risk = "High"
         verification_status = "High Risk"
-    elif risk_score >= 25 or len(quality_issues) >= 1:
+    elif risk_score >= 25 or len(quality_issues) >= 1 or ela_flagged:
         fraud_risk = "Medium"
         verification_status = "Needs Review"
     else:
