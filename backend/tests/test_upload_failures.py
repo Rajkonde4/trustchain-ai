@@ -18,6 +18,13 @@ class _FakeCollection:
     def insert_one(self, doc):
         self.docs.append(doc)
 
+    def update_one(self, filt, update):
+        if "$set" in update:
+            for doc in self.docs:
+                if doc.get("_id") == filt.get("_id"):
+                    doc.update(update["$set"])
+                    break
+
 
 def _valid_png_bytes() -> bytes:
     buf = io.BytesIO()
