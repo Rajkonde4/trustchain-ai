@@ -59,7 +59,7 @@ from app.services.vision_analysis_service import (
 )
 from app.utils.file_signatures import detect_file_signature
 from app.utils.rate_limit import check_rate_limit
-from app.utils.response_handler import error_response, success_response
+from app.utils.response_handler import success_response
 from app.utils.validators import validate_file_size, validate_file_type
 
 UPLOAD_RATE_LIMIT = int(os.getenv("UPLOAD_RATE_LIMIT", "30"))
@@ -154,7 +154,10 @@ async def _read_upload_with_cap(file: UploadFile, max_bytes: int) -> bytes:
             break
         total += len(chunk)
         if total > max_bytes:
-            raise HTTPException(status_code=413, detail="File Too Large")
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail="File Too Large",
+            )
         chunks.append(chunk)
     return b"".join(chunks)
 
@@ -238,22 +241,37 @@ async def upload_file(
     await semaphore.acquire()
     try:
         if not validate_file_type(file.content_type):
-            return error_response("Unsupported File Type")
+            raise HTTPException(
+                status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+                detail="Unsupported File Type",
+            )
 
         contents = await _read_upload_with_cap(file, MAX_FILE_SIZE)
         if not contents:
-            return error_response("Empty file uploaded")
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Empty file uploaded",
+            )
 
         if not validate_file_size(len(contents)):
-            return error_response("File Too Large")
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail="File Too Large",
+            )
 
         detected_mime = detect_file_signature(contents)
         if not detected_mime:
-            return error_response("Invalid or unsupported file signature")
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid or unsupported file signature",
+            )
 
         normalized_type = "image/jpeg" if file.content_type == "image/jpg" else file.content_type
         if detected_mime != normalized_type:
-            return error_response("File content does not match declared type")
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="File content does not match declared type",
+            )
 
         try:
             if detected_mime == "application/pdf":
@@ -275,9 +293,12 @@ async def upload_file(
                     timeout=STAGE_TIMEOUT_SECONDS,
                 )
                 vision_bytes = contents
-        except asyncio.TimeoutError:
-            return error_response("Document parsing timed out")
-        except (ValueError, RuntimeError) as exc:
+        except asyncio.TimeoutError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+                detail="Document parsing timed out",
+            ) from exc
+        except (ValueError, RuntimeError, TimeoutError) as exc:
             logger.warning("Document parsing failed: %s", exc.__class__.__name__)
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -299,8 +320,11 @@ async def upload_file(
                     asyncio.to_thread(_run_vision_suite, vision_bytes),
                     timeout=STAGE_TIMEOUT_SECONDS,
                 )
-            except asyncio.TimeoutError:
-                return error_response("Vision analysis timed out")
+            except asyncio.TimeoutError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+                    detail="Vision analysis timed out",
+                ) from exc
 
             blur_analysis = suite["blur"]
             contour_analysis = suite["contour"]
@@ -430,8 +454,11 @@ async def upload_file(
                 ),
                 timeout=STAGE_TIMEOUT_SECONDS,
             )
-        except asyncio.TimeoutError:
-            return error_response("PDF generation timed out")
+        except asyncio.TimeoutError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+                detail="PDF generation timed out",
+            ) from exc
 
         raw_text = extracted_text or ""
         report_doc = {
