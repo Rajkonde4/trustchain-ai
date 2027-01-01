@@ -60,6 +60,7 @@ from app.services.vision_analysis_service import (
 from app.utils.file_signatures import detect_file_signature
 from app.utils.rate_limit import check_rate_limit
 from app.utils.response_handler import success_response
+from app.utils.timeouts import run_with_timeout
 from app.utils.validators import validate_file_size, validate_file_type
 
 UPLOAD_RATE_LIMIT = int(os.getenv("UPLOAD_RATE_LIMIT", "30"))
@@ -200,6 +201,16 @@ def _validate_pdf_page_count(data: bytes) -> None:
         raise RuntimeError("Unable to inspect PDF page count") from exc
 
 
+def _parse_pdf_stage(contents: bytes) -> tuple[str, dict, bytes | None]:
+    _validate_pdf_page_count(contents)
+    return extract_text_from_pdf(contents)
+
+
+def _parse_image_stage(contents: bytes) -> tuple[str, dict]:
+    _validate_image_budget(contents)
+    return extract_text_from_image(contents)
+
+
 def _run_vision_suite(payload: bytes) -> dict:
     image_analysis = analyze_image_quality(payload)
     return {
@@ -275,30 +286,28 @@ async def upload_file(
 
         try:
             if detected_mime == "application/pdf":
-                await asyncio.wait_for(
-                    asyncio.to_thread(_validate_pdf_page_count, contents),
-                    timeout=STAGE_TIMEOUT_SECONDS,
-                )
-                extracted_text, metadata, vision_bytes = await asyncio.wait_for(
-                    asyncio.to_thread(extract_text_from_pdf, contents),
-                    timeout=STAGE_TIMEOUT_SECONDS,
+                extracted_text, metadata, vision_bytes = await asyncio.to_thread(
+                    run_with_timeout,
+                    _parse_pdf_stage,
+                    (contents,),
+                    None,
+                    STAGE_TIMEOUT_SECONDS,
                 )
             else:
-                await asyncio.wait_for(
-                    asyncio.to_thread(_validate_image_budget, contents),
-                    timeout=STAGE_TIMEOUT_SECONDS,
-                )
-                extracted_text, metadata = await asyncio.wait_for(
-                    asyncio.to_thread(extract_text_from_image, contents),
-                    timeout=STAGE_TIMEOUT_SECONDS,
+                extracted_text, metadata = await asyncio.to_thread(
+                    run_with_timeout,
+                    _parse_image_stage,
+                    (contents,),
+                    None,
+                    STAGE_TIMEOUT_SECONDS,
                 )
                 vision_bytes = contents
-        except asyncio.TimeoutError as exc:
+        except TimeoutError as exc:
             raise HTTPException(
                 status_code=status.HTTP_504_GATEWAY_TIMEOUT,
                 detail="Document parsing timed out",
             ) from exc
-        except (ValueError, RuntimeError, TimeoutError) as exc:
+        except (ValueError, RuntimeError) as exc:
             logger.warning("Document parsing failed: %s", exc.__class__.__name__)
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -316,14 +325,23 @@ async def upload_file(
 
         if run_vision:
             try:
-                suite = await asyncio.wait_for(
-                    asyncio.to_thread(_run_vision_suite, vision_bytes),
-                    timeout=STAGE_TIMEOUT_SECONDS,
+                suite = await asyncio.to_thread(
+                    run_with_timeout,
+                    _run_vision_suite,
+                    (vision_bytes,),
+                    None,
+                    STAGE_TIMEOUT_SECONDS,
                 )
-            except asyncio.TimeoutError as exc:
+            except TimeoutError as exc:
                 raise HTTPException(
                     status_code=status.HTTP_504_GATEWAY_TIMEOUT,
                     detail="Vision analysis timed out",
+                ) from exc
+            except RuntimeError as exc:
+                logger.warning("Vision analysis failed: %s", exc.__class__.__name__)
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="Unable to analyze document visuals",
                 ) from exc
 
             blur_analysis = suite["blur"]
@@ -429,6 +447,39 @@ async def upload_file(
         created_at = datetime.now(timezone.utc)
         relative_pdf_name = f"report_{report_id}.pdf"
 
+        raw_text = extracted_text or ""
+        report_doc = {
+            "_id": ObjectId(report_id),
+            "filename": safe_filename,
+            "document_category": document_category,
+            "verification_status": analysis["verification_status"],
+            "fraud_risk": analysis["fraud_risk"],
+            "confidence_score": analysis["confidence_score"],
+            "document_hash": document_hash,
+            "verification_token": verification_token,
+            "pdf_report": None,
+            "has_extracted_text": bool(raw_text.strip()),
+            "extracted_text_length": len(raw_text),
+            "metadata": _allowlist_metadata(metadata),
+            "vision_analysis": vision_analysis,
+            "tampering_analysis": tampering_analysis,
+            "verification_url": verification_url,
+            "user_email": normalized_user_email,
+            "name": name,
+            "pan_masked": mask_pan(pan_number),
+            "pan_hash": keyed_hash(pan_number),
+            "aadhaar_masked": mask_aadhaar(aadhaar_number),
+            "aadhaar_hash": keyed_hash(aadhaar_number),
+            "dob_masked": mask_dob(dob),
+            "invoice_number": invoice_number,
+            "total_amount": total_amount,
+            "quality_issues": analysis.get("quality_issues", []),
+            "fraud_reasons": analysis["reasons"],
+            "created_at": created_at,
+        }
+
+        await asyncio.to_thread(collection.insert_one, report_doc)
+
         try:
             await asyncio.wait_for(
                 asyncio.to_thread(
@@ -454,44 +505,13 @@ async def upload_file(
                 ),
                 timeout=STAGE_TIMEOUT_SECONDS,
             )
-        except asyncio.TimeoutError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_504_GATEWAY_TIMEOUT,
-                detail="PDF generation timed out",
-            ) from exc
-
-        raw_text = extracted_text or ""
-        report_doc = {
-            "_id": ObjectId(report_id),
-            "filename": safe_filename,
-            "document_category": document_category,
-            "verification_status": analysis["verification_status"],
-            "fraud_risk": analysis["fraud_risk"],
-            "confidence_score": analysis["confidence_score"],
-            "document_hash": document_hash,
-            "verification_token": verification_token,
-            "pdf_report": relative_pdf_name,
-            "has_extracted_text": bool(raw_text.strip()),
-            "extracted_text_length": len(raw_text),
-            "metadata": _allowlist_metadata(metadata),
-            "vision_analysis": vision_analysis,
-            "tampering_analysis": tampering_analysis,
-            "verification_url": verification_url,
-            "user_email": normalized_user_email,
-            "name": name,
-            "pan_masked": mask_pan(pan_number),
-            "pan_hash": keyed_hash(pan_number),
-            "aadhaar_masked": mask_aadhaar(aadhaar_number),
-            "aadhaar_hash": keyed_hash(aadhaar_number),
-            "dob_masked": mask_dob(dob),
-            "invoice_number": invoice_number,
-            "total_amount": total_amount,
-            "quality_issues": analysis.get("quality_issues", []),
-            "fraud_reasons": analysis["reasons"],
-            "created_at": created_at,
-        }
-
-        await asyncio.to_thread(collection.insert_one, report_doc)
+            await asyncio.to_thread(
+                collection.update_one,
+                {"_id": ObjectId(report_id)},
+                {"$set": {"pdf_report": relative_pdf_name}},
+            )
+        except Exception as exc:
+            logger.warning("PDF generation failed for report %s: %s", report_id, exc.__class__.__name__)
 
         return success_response(
             "Upload successful",
