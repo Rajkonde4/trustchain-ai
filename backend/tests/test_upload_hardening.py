@@ -55,17 +55,18 @@ def test_validate_image_budget_rejects_oversized_dimensions(monkeypatch):
         upload_routes._validate_image_budget(png_bytes)
 
 
-def test_validate_image_budget_restores_pil_max_pixels(monkeypatch):
+def test_validate_image_budget_does_not_mutate_pil_max_pixels(monkeypatch):
     buf = io.BytesIO()
     Image.new("RGB", (16, 16), color="blue").save(buf, format="PNG")
     png_bytes = buf.getvalue()
 
-    original_limit = Image.MAX_IMAGE_PIXELS
+    sentinel_limit = 12_345_678
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", sentinel_limit)
     monkeypatch.setattr(upload_routes, "MAX_IMAGE_PIXELS", 5000)
 
     upload_routes._validate_image_budget(png_bytes)
 
-    assert Image.MAX_IMAGE_PIXELS == original_limit
+    assert Image.MAX_IMAGE_PIXELS == sentinel_limit
 
 
 def test_validate_pdf_page_count_rejects_excess_pages(monkeypatch):
