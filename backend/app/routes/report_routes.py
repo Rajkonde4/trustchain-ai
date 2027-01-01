@@ -3,7 +3,7 @@ from pathlib import Path
 
 from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 
 from app.dependencies.auth import (
     get_current_user_email,
@@ -15,6 +15,7 @@ from app.models.report_models import (
     ReportSummaryResponse,
 )
 from app.services.masking_service import mask_aadhaar, mask_dob, mask_pan
+from app.services.report_store import LocalReportStore, get_report_store
 
 router = APIRouter()
 reports_collection = None
@@ -174,7 +175,24 @@ def download_report(
     if not report:
         raise HTTPException(status_code=404, detail="Report not found")
 
-    pdf_path = _safe_report_path(report_id, report.get("pdf_report"))
+    stored_pdf = report.get("pdf_report")
+    store = get_report_store(REPORTS_DIR)
+
+    if not isinstance(store, LocalReportStore):
+        key = (stored_pdf or f"report_{report_id}.pdf").replace("\\", "/").lstrip("/")
+        if ".." in Path(key).parts:
+            raise HTTPException(status_code=403, detail="Invalid report path")
+        try:
+            pdf_bytes = store.get_bytes(key)
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail="PDF file not found in report store") from exc
+        return Response(
+            content=pdf_bytes,
+            media_type="application/pdf",
+            headers={"Content-Disposition": f'attachment; filename="report_{report_id}.pdf"'},
+        )
+
+    pdf_path = _safe_report_path(report_id, stored_pdf)
 
     return FileResponse(
         str(pdf_path),
