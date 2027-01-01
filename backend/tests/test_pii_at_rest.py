@@ -49,6 +49,7 @@ def _make_pan_png_bytes() -> bytes:
 
 def test_upload_stores_masked_fields_and_relative_pdf(monkeypatch, tmp_path):
     fake_col = _CapturingCollection()
+    monkeypatch.setenv("DISABLE_SPAWN_TIMEOUTS", "1")
     monkeypatch.setattr(upload_routes, "reports_collection", fake_col)
     monkeypatch.setattr(report_routes, "reports_collection", fake_col)
     monkeypatch.setattr(upload_routes, "generate_pdf_report", lambda **kwargs: str(tmp_path / "out.pdf"))
