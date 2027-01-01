@@ -33,7 +33,7 @@ from app.services.tampering_detection_service import (
     analyze_metadata_forensics,
 )
 
-PASSING_STATUSES = {"Verified", "Checks Passed"}
+PASSING_STATUSES = {"Checks Passed"}
 FLAGGED_LABELS = {"tampered", "low_quality", "screenshot"}
 
 
@@ -62,8 +62,8 @@ def evaluate_sample(sample_path: Path) -> dict:
         }
         ela_analysis = analyze_ela(vision_bytes)
         image_quality = analyze_image_quality(vision_bytes)
-        blur_score = image_quality["blur_score"]
-        quality_status = image_quality["quality_status"]
+        blur_score = image_quality.get("blur_score", 0)
+        quality_status = image_quality.get("quality_status", "Unknown")
     else:
         vision_analysis = {}
         ela_analysis = {"ela_applicable": False, "suspicious_ela": False}
@@ -93,12 +93,12 @@ def evaluate_sample(sample_path: Path) -> dict:
     )
     return {
         "category": doc_category,
-        "verification_status": analysis["verification_status"],
-        "fraud_risk": analysis["fraud_risk"],
+        "verification_status": analysis.get("verification_status") or analysis.get("result_status", "Unknown"),
+        "fraud_risk": analysis.get("fraud_risk", "Unknown"),
         "risk_score": analysis.get("risk_score", 0),
-        "confidence_score": analysis["confidence_score"],
+        "confidence_score": analysis.get("confidence_score", "N/A"),
         "quality_issues": analysis.get("quality_issues", []),
-        "reasons": analysis["reasons"],
+        "reasons": analysis.get("reasons", []),
     }
 
 
@@ -161,4 +161,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-    
