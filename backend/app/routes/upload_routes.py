@@ -164,8 +164,6 @@ async def _read_upload_with_cap(file: UploadFile, max_bytes: int) -> bytes:
 
 
 def _validate_image_budget(data: bytes) -> None:
-    prev_limit = Image.MAX_IMAGE_PIXELS
-    Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
     try:
         with Image.open(io.BytesIO(data)) as img:
             width, height = img.size
@@ -174,8 +172,6 @@ def _validate_image_budget(data: bytes) -> None:
             img.verify()
     except (UnidentifiedImageError, Image.DecompressionBombError, ValueError) as exc:
         raise ValueError("Invalid or oversized image") from exc
-    finally:
-        Image.MAX_IMAGE_PIXELS = prev_limit
 
 
 def _validate_pdf_page_count(data: bytes) -> None:

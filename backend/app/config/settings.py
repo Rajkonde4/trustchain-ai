@@ -1,5 +1,6 @@
 import os
 from dotenv import load_dotenv
+from PIL import Image
 
 load_dotenv()
 
@@ -20,6 +21,9 @@ ALLOWED_FILE_TYPES = [
     "image/jpeg",
     "image/jpg",
 ]
+
+# Single process-wide initialization to avoid per-request mutation across threads.
+Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
 
 _INSECURE_SECRET_VALUES = {
     "",
