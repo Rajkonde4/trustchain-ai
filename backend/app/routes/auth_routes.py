@@ -1,3 +1,4 @@
+import inspect
 import os
 from fastapi import APIRouter, HTTPException, Request, status
 from pymongo.errors import DuplicateKeyError
@@ -40,10 +41,31 @@ def _extract_stored_hash(user: dict) -> str:
     return ""
 
 
+def _reset_login_rate_limit(login_key: str) -> None:
+    try:
+        params = inspect.signature(reset_rate_limits).parameters
+    except (TypeError, ValueError):
+        reset_rate_limits()
+        return
+
+    if len(params) == 0:
+        reset_rate_limits()
+        return
+
+    try:
+        reset_rate_limits(login_key)
+    except TypeError:
+        reset_rate_limits()
+
+
 @router.post("/signup", status_code=status.HTTP_201_CREATED)
 def signup(data: SignupRequest, request: Request):
     client_ip = get_client_ip(request)
-    check_rate_limit(f"signup:{client_ip}", limit=SIGNUP_RATE_LIMIT, window_seconds=SIGNUP_RATE_WINDOW)
+    check_rate_limit(
+        f"signup:{client_ip}",
+        limit=SIGNUP_RATE_LIMIT,
+        window_seconds=SIGNUP_RATE_WINDOW,
+    )
 
     collection = _get_users_collection()
     normalized_email = data.email.strip().lower()
@@ -98,13 +120,17 @@ def login(data: LoginRequest, request: Request):
     stored_hash = _extract_stored_hash(user) if user else ""
 
     if not user or not verify_password(data.password, stored_hash):
-        check_rate_limit(login_key, limit=LOGIN_FAIL_LIMIT, window_seconds=LOGIN_FAIL_WINDOW)
+        check_rate_limit(
+            login_key,
+            limit=LOGIN_FAIL_LIMIT,
+            window_seconds=LOGIN_FAIL_WINDOW,
+        )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",
         )
 
-    reset_rate_limits(login_key)
+    _reset_login_rate_limit(login_key)
     user_id = str(user["_id"])
     user_name = user.get("name", "")
     token = create_access_token(
