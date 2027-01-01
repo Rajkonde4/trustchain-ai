@@ -17,6 +17,7 @@ from app.config.settings import (
     MAX_FILE_SIZE,
     MAX_IMAGE_PIXELS,
     MAX_PDF_PAGES,
+    REPORTS_DIR,
 )
 from app.dependencies.auth import get_current_user_email
 from app.services.document_classifier_service import classify_document
@@ -43,6 +44,7 @@ from app.services.ocr_service import (
     extract_text_from_pdf,
 )
 from app.services.pdf_service import generate_pdf_report
+from app.services.report_store import LocalReportStore, get_report_store
 from app.services.tampering_detection_service import (
     analyze_ela,
     analyze_metadata_forensics,
@@ -221,6 +223,21 @@ def _run_vision_suite(payload: bytes) -> dict:
         "ela": analyze_ela(payload),
         "image_quality": image_analysis,
     }
+
+
+def _persist_pdf_to_store(relative_pdf_name: str, generated_path: str | None) -> None:
+    store = get_report_store(REPORTS_DIR)
+    if isinstance(store, LocalReportStore):
+        return
+    if not generated_path:
+        return
+    pdf_file = PureWindowsPath(generated_path)
+    # Only mirror if a real file was written locally by generate_pdf_report.
+    from pathlib import Path
+
+    local_file = Path(generated_path)
+    if local_file.is_file():
+        store.put_bytes(relative_pdf_name, local_file.read_bytes(), content_type="application/pdf")
 
 
 @router.post("/upload")
@@ -477,7 +494,7 @@ async def upload_file(
         await asyncio.to_thread(collection.insert_one, report_doc)
 
         try:
-            await asyncio.wait_for(
+            generated_path = await asyncio.wait_for(
                 asyncio.to_thread(
                     generate_pdf_report,
                     report_id=report_id,
@@ -501,6 +518,7 @@ async def upload_file(
                 ),
                 timeout=STAGE_TIMEOUT_SECONDS,
             )
+            await asyncio.to_thread(_persist_pdf_to_store, relative_pdf_name, generated_path)
             await asyncio.to_thread(
                 collection.update_one,
                 {"_id": ObjectId(report_id)},
