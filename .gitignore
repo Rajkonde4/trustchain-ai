@@ -32,6 +32,6 @@ Thumbs.db
 backend/qr_codes/
 backend/reports/
 
-backend/dataset/samples/*
+!backend/dataset/samples/
 !backend/dataset/samples/.gitkeep
 .vscode/
