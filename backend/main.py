@@ -13,6 +13,13 @@ from app.utils.exception_handler import global_exception_handler
 
 logger = logging.getLogger(__name__)
 
+API_CSP = (
+    "default-src 'none'; "
+    "frame-ancestors 'none'; "
+    "base-uri 'none'; "
+    "form-action 'none'"
+)
+
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
@@ -78,6 +85,7 @@ async def add_security_headers(request: Request, call_next):
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Content-Security-Policy", API_CSP)
     if request.url.path in ("/login", "/signup"):
         response.headers.setdefault("Cache-Control", "no-store")
     return response
