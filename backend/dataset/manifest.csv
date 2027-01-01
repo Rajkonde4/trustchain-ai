@@ -1,6 +1,33 @@
-filename,category,expected_label
-sample_pan_clean.png,PAN Card,genuine
-sample_invoice_clean.pdf,Invoice,genuine
-sample_blurry_scan.jpg,PAN Card,low_quality
-sample_screenshot.png,Invoice,screenshot
-sample_edited_ela.jpg,PAN Card,tampered
+filename,expected_status,document_type,edit_applied
+syn_pan_clean_01.png,No issues found by the implemented checks,PAN Card,none
+syn_pan_patched_02.png,Suspicious indicators found,PAN Card,pasted_patch
+syn_aadhaar_blur_03.jpg,Image quality too low to assess,Aadhaar Card,blur_and_compression
+syn_invoice_clean_04.pdf,No issues found by the implemented checks,Invoice,none
+syn_invoice_altered_05.pdf,Validation failures found,Invoice,changed_amount_and_editor_metadata
+syn_pan_scan_pdf_06.pdf,Suspicious indicators found,PAN Card,image_only_pdf_wrap
+syn_pan_clean_07.png,No issues found by the implemented checks,PAN Card,none
+syn_pan_patched_08.png,Suspicious indicators found,PAN Card,pasted_patch
+syn_aadhaar_blur_09.jpg,Image quality too low to assess,Aadhaar Card,blur_and_compression
+syn_invoice_clean_10.pdf,No issues found by the implemented checks,Invoice,none
+syn_invoice_altered_11.pdf,Validation failures found,Invoice,changed_amount_and_editor_metadata
+syn_pan_scan_pdf_12.pdf,Suspicious indicators found,PAN Card,image_only_pdf_wrap
+syn_pan_clean_13.png,No issues found by the implemented checks,PAN Card,none
+syn_pan_patched_14.png,Suspicious indicators found,PAN Card,pasted_patch
+syn_aadhaar_blur_15.jpg,Image quality too low to assess,Aadhaar Card,blur_and_compression
+syn_invoice_clean_16.pdf,No issues found by the implemented checks,Invoice,none
+syn_invoice_altered_17.pdf,Validation failures found,Invoice,changed_amount_and_editor_metadata
+syn_pan_scan_pdf_18.pdf,Suspicious indicators found,PAN Card,image_only_pdf_wrap
+syn_pan_clean_19.png,No issues found by the implemented checks,PAN Card,none
+syn_pan_patched_20.png,Suspicious indicators found,PAN Card,pasted_patch
+syn_aadhaar_blur_21.jpg,Image quality too low to assess,Aadhaar Card,blur_and_compression
+syn_invoice_clean_22.pdf,No issues found by the implemented checks,Invoice,none
+syn_invoice_altered_23.pdf,Validation failures found,Invoice,changed_amount_and_editor_metadata
+syn_pan_scan_pdf_24.pdf,Suspicious indicators found,PAN Card,image_only_pdf_wrap
+syn_pan_clean_25.png,No issues found by the implemented checks,PAN Card,none
+syn_pan_patched_26.png,Suspicious indicators found,PAN Card,pasted_patch
+syn_aadhaar_blur_27.jpg,Image quality too low to assess,Aadhaar Card,blur_and_compression
+syn_invoice_clean_28.pdf,No issues found by the implemented checks,Invoice,none
+syn_invoice_altered_29.pdf,Validation failures found,Invoice,changed_amount_and_editor_metadata
+syn_pan_scan_pdf_30.pdf,Suspicious indicators found,PAN Card,image_only_pdf_wrap
+syn_pan_clean_31.png,No issues found by the implemented checks,PAN Card,none
+syn_pan_patched_32.png,Suspicious indicators found,PAN Card,pasted_patch

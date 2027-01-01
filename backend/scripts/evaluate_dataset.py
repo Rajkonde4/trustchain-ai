@@ -119,9 +119,11 @@ def main() -> None:
         return
 
     tp = fp = tn = fn = 0
+    by_type: dict[str, dict[str, int]] = {}
+
     for row in rows:
         filename = (row.get("filename") or "").strip()
-        expected = (row.get("expected_label") or "").strip().lower()
+        expected = (row.get("expected_label") or row.get("expected_status") or "").strip().lower()
         path = samples_dir / filename
         if not path.exists():
             print(f"[SKIP] {filename} (file not found in dataset/samples)")
@@ -136,7 +138,10 @@ def main() -> None:
             result["fraud_risk"] in {"High", "Medium"}
             or result["verification_status"] not in PASSING_STATUSES
         )
-        expected_flagged = expected in FLAGGED_LABELS
+        if "expected_label" in row and (row.get("expected_label") or "").strip():
+            expected_flagged = expected in FLAGGED_LABELS
+        else:
+            expected_flagged = expected != "no issues found by the implemented checks"
 
         if flagged and expected_flagged:
             tp += 1
@@ -147,10 +152,34 @@ def main() -> None:
         else:
             fn += 1
 
+        doc_type = (row.get("document_type") or result.get("category") or "Unknown").strip()
+        stats = by_type.setdefault(
+            doc_type,
+            {"total": 0, "matched_flag": 0, "tp": 0, "fp": 0, "tn": 0, "fn": 0},
+        )
+        stats["total"] += 1
+        if flagged == expected_flagged:
+            stats["matched_flag"] += 1
+        if flagged and expected_flagged:
+            stats["tp"] += 1
+        elif flagged and not expected_flagged:
+            stats["fp"] += 1
+        elif not flagged and not expected_flagged:
+            stats["tn"] += 1
+        else:
+            stats["fn"] += 1
+
         print(
-            f"{filename:26} expected={expected:12} "
+            f"{filename:26} expected={expected:38} "
             f"risk={result['fraud_risk']:6} status={result['verification_status']:20} "
             f"conf={result['confidence_score']} flagged={flagged}"
+        )
+
+    print("\nPer-document-type summary (synthetic fixture measurement only):")
+    for doc_type, s in sorted(by_type.items()):
+        print(
+            f"  {doc_type:16} n={s['total']:2} flag_match={s['matched_flag']:2} "
+            f"TP={s['tp']} FP={s['fp']} TN={s['tn']} FN={s['fn']}"
         )
 
     precision = tp / (tp + fp) if (tp + fp) else 0.0
